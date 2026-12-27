@@ -18,7 +18,7 @@ import (
 
 func main() {
 	if err := newRoot(os.Getenv, viewer.New(os.Getenv("PHOTO_VIEWER"))).Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "darkroom:", err)
+		fmt.Fprintln(cli.SafeWriter(os.Stderr), "darkroom:", err)
 		os.Exit(1)
 	}
 }

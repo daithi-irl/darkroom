@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Command is one command, or a group of them.
@@ -93,18 +94,43 @@ func (c *Command) InOrStdin() io.Reader {
 	return os.Stdin
 }
 
+// OutOrStdout and ErrOrStderr return writers that are safe for filenames and
+// photo details, which may come from anywhere.
 func (c *Command) OutOrStdout() io.Writer {
 	if w := c.root().out; w != nil {
-		return w
+		return SafeWriter(w)
 	}
-	return os.Stdout
+	return SafeWriter(os.Stdout)
 }
 
 func (c *Command) ErrOrStderr() io.Writer {
 	if w := c.root().errOut; w != nil {
-		return w
+		return SafeWriter(w)
 	}
-	return os.Stderr
+	return SafeWriter(os.Stderr)
+}
+
+// Safe replaces control characters, which could garble or control the
+// terminal. Line breaks are kept.
+func Safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
+// SafeWriter applies Safe to everything written to w.
+func SafeWriter(w io.Writer) io.Writer { return safeWriter{w} }
+
+type safeWriter struct{ w io.Writer }
+
+func (s safeWriter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(s.w, Safe(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // Execute runs the command that the arguments name.

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -74,4 +75,20 @@ func testTool(out *strings.Builder, args []string) *Command {
 	root.SetArgs(append([]string{}, args...))
 	root.SetOut(out)
 	return root
+}
+
+func TestOutputCannotControlTheTerminal(t *testing.T) {
+	var out strings.Builder
+	c := &Command{Use: "tool"}
+	c.SetOut(&out)
+	name := "a\x1b]0;title\a\r\u009b2J\x9bé.jpg\n"
+	for _, w := range []io.Writer{c.OutOrStdout(), c.ErrOrStderr()} {
+		out.Reset()
+		if n, err := fmt.Fprint(w, name); err != nil || n != len(name) {
+			t.Errorf("wrote %d, %v", n, err)
+		}
+		if got := out.String(); got != "a?]0;title???2J\ufffdé.jpg\n" {
+			t.Errorf("got %q", got)
+		}
+	}
 }

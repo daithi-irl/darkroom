@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"darkroom/internal/cli"
 	"darkroom/internal/filename"
 	"darkroom/internal/inbox"
 	"darkroom/internal/media"
@@ -23,16 +23,9 @@ var (
 	keyS  = lipgloss.NewStyle().Bold(true)
 )
 
-// safe removes control characters, which a filename could use to garble the
-// terminal.
-func safe(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '?'
-		}
-		return r
-	}, s)
-}
+// safe removes control characters, and line breaks too, because everything
+// here is shown on one line.
+func safe(s string) string { return strings.ReplaceAll(cli.Safe(s), "\n", "?") }
 
 // View draws the screen, listing fewer photos if the window is short.
 func (m *model) View() string {
@@ -130,13 +123,13 @@ func (m *model) draw(rows int) string {
 		line(mark + bold.Render(fmt.Sprintf("%-12s", l)) + " " + v)
 	}
 	if c := m.suggestions(); len(c) > 0 {
-		line(dim.Render("               tab: ") + bold.Render(c[0]) + dim.Render("   "+strings.Join(c[1:], "   ")))
+		line(dim.Render("               tab: ") + bold.Render(safe(c[0])) + dim.Render("   "+safe(strings.Join(c[1:], "   "))))
 	} else {
 		line("")
 	}
 
 	if strings.HasPrefix(m.name, "! ") {
-		line("  " + warnS.Render(m.name[2:]))
+		line("  " + warnS.Render(safe(m.name[2:])))
 	} else {
 		line("  " + bold.Render(fmt.Sprintf("%-12s", "New name")) + " ")
 		for _, part := range strings.Split(ansi.Wrap(safe(m.name), max(m.w-6, 20), "/"), "\n") {
