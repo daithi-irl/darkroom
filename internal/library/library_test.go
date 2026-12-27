@@ -186,6 +186,22 @@ func TestResumeAfterInterruption(t *testing.T) {
 	}
 }
 
+// A library video that was edited must not stop the original from being filed,
+// or anything else in the same import.
+func TestPartnerNameTaken(t *testing.T) {
+	w := newWorld(t)
+	dir := "lib/2025/2025-12 trip/2025-12-12_120000"
+	w.add(dir+" x -- sea.heic", "photo", "")
+	w.add(dir+" x -- sea.mov", "trimmed", "")
+	w.add("inbox/a.heic", "photo", noon)
+	w.add("inbox/a.mov", "the video", noon)
+	w.add("inbox/b.jpg", "unrelated", noon)
+	w.must(w.run(Details{Description: "new"}))
+	w.want("2del/a.heic=photo", "2del/a.mov=the video", "2del/b.jpg=unrelated",
+		dir+" x -- sea.heic=photo", dir+" x -- sea.mov=trimmed", dir+"-2 x -- sea.mov=the video",
+		"lib/2025/2025-12/2025-12-12_120000 new.jpg=unrelated")
+}
+
 func TestDates(t *testing.T) {
 	w := newWorld(t)
 	w.add("inbox/good.jpg", "1", noon)

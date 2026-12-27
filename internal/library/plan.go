@@ -110,7 +110,11 @@ type namer struct {
 func (n *namer) place(u *inbox.Unit, date filename.Date, album string, d Details) (Entry, error) {
 	e := Entry{Unit: u, Dst: make([]string, len(u.Items))}
 
-	// If one half is already filed, the rest joins it under the same name.
+	name := filename.Name{Date: date, Description: d.Description, Tags: d.Tags, People: d.People}
+	dir := album
+
+	// If one half is already filed, the rest joins it under the same name, or
+	// under the next number if a different file has that name.
 	if filed := inLibrary(u); filed != "" {
 		base := strings.TrimSuffix(filed, filepath.Ext(filed))
 		free := true
@@ -126,10 +130,11 @@ func (n *namer) place(u *inbox.Unit, date filename.Date, album string, d Details
 		if free {
 			return e, nil
 		}
-		return Entry{}, fmt.Errorf("its partner is filed as %s, but that name is taken by a different file", filepath.Base(filed))
+		if n, err := filename.Parse(filed); err == nil {
+			name, dir = n, filepath.Dir(filed)
+		}
 	}
 
-	dir := album
 	if dir == "" {
 		dir = filepath.Join(n.root, fmt.Sprintf("%04d", date.Year))
 		if date.Month > 0 {
@@ -140,10 +145,12 @@ func (n *namer) place(u *inbox.Unit, date filename.Date, album string, d Details
 	if err != nil {
 		return Entry{}, err
 	}
-	name := filename.Name{Date: date, Description: d.Description, Tags: d.Tags, People: d.People}
 	for {
 		var stem string
 		for i, it := range u.Items {
+			if it.InLibrary != "" {
+				continue
+			}
 			name.Ext = filepath.Ext(it.Path)
 			s, err := name.Format()
 			if err != nil {
