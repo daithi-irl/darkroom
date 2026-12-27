@@ -114,15 +114,13 @@ func (im *Importer) file(e Entry) error {
 		if err := publish(copies[i].tmp, e.Dst[i]); err != nil {
 			return err
 		}
+		it.InLibrary = e.Dst[i] // so that planning again does not file it twice
 		if err := im.log("copied", it.Path, e.Dst[i], copies[i].sum); err != nil {
 			return err
 		}
 	}
-	for i, it := range e.Unit.Items {
-		kept := e.Dst[i]
-		if kept == "" {
-			kept = it.InLibrary
-		}
+	for _, it := range e.Unit.Items {
+		kept := it.InLibrary
 		if info, err := os.Stat(kept); err != nil || info.Size() != it.Size {
 			return fmt.Errorf("the library copy %s is missing or changed, so the original was left alone", kept)
 		}

@@ -622,6 +622,9 @@ func (m *model) undone(r undoneMsg) tea.Cmd {
 	for _, u := range r.s.units {
 		for _, it := range u.Items {
 			restat(&it.File)
+			if _, err := os.Lstat(it.InLibrary); err != nil { // the copy was undone
+				it.InLibrary = ""
+			}
 			for i := range it.Dups {
 				restat(&it.Dups[i])
 			}

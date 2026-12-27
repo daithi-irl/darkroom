@@ -269,3 +269,18 @@ func TestUndoWhenTheTrashWasEmptied(t *testing.T) {
 	r.keys("e", "beach", "esc", "enter")
 	r.want("lib", "lib/2025/2025-12/2025-12-12_110000 beach.jpg")
 }
+
+func TestRetryDoesNotFileTwice(t *testing.T) {
+	r := start(t)
+	r.keys("o", "e", "beach", "esc")
+	os.Chmod(r.root+"/2del", 0o500) // the original cannot be set aside
+	r.keys("enter", "enter", "enter")
+	r.want("lib", "lib/2025/2025-12/2025-12-12_100000 beach.jpg")
+	os.Chmod(r.root+"/2del", 0o755)
+	r.keys("enter")
+	r.want("lib", "lib/2025/2025-12/2025-12-12_100000 beach.jpg")
+	r.want("2del", "2del/a1.jpg")
+	// After an ordinary save and undo, the photo is filed afresh.
+	r.keys("e", "lunch", "esc", "enter", "u", "enter")
+	r.want("lib", "lib/2025/2025-12/2025-12-12_100000 beach.jpg", "lib/2025/2025-12/2025-12-12_110000 lunch.jpg")
+}
