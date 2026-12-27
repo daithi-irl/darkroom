@@ -599,11 +599,19 @@ func (m *model) undone(r undoneMsg) tea.Cmd {
 	if m.leaving {
 		return tea.Quit
 	}
-	if r.err != nil {
+	var lost *library.LostError
+	if r.err != nil && !errors.As(r.err, &lost) {
 		m.warn(r.err)
 		return nil
 	}
 	m.undo = m.undo[:len(m.undo)-1]
+	if lost != nil {
+		r.s.units = present(r.s.units)
+		if len(r.s.units) == 0 {
+			m.warn(r.err)
+			return nil
+		}
+	}
 	j := r.s.job
 	if !slices.Contains(m.jobs, j) { // regrouped since
 		m.jobs = slices.Insert(m.jobs, m.cur, j)
@@ -622,7 +630,26 @@ func (m *model) undone(r undoneMsg) tea.Cmd {
 	m.cur = slices.Index(m.jobs, j)
 	m.load()
 	m.say("Undone: %s back in the inbox.", count(len(r.s.units), "item"))
+	if lost != nil {
+		m.warn(lost)
+	}
 	return m.open()
+}
+
+// present drops files that are not in the inbox any more.
+func present(units []*inbox.Unit) []*inbox.Unit {
+	gone := func(p string) bool { _, err := os.Lstat(p); return err != nil }
+	var out []*inbox.Unit
+	for _, u := range units {
+		if slices.ContainsFunc(u.Items, func(it *inbox.Item) bool { return gone(it.Path) }) {
+			continue
+		}
+		for _, it := range u.Items {
+			it.Dups = slices.DeleteFunc(it.Dups, func(f media.File) bool { return gone(f.Path) })
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 // restat accepts the rounding some disks apply to modified dates.

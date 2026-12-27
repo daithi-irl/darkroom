@@ -257,3 +257,15 @@ func TestFitsSmallTerminal(t *testing.T) {
 		r.shows(want)
 	}
 }
+
+func TestUndoWhenTheTrashWasEmptied(t *testing.T) {
+	r := start(t)
+	r.keys("x", "x")
+	os.Remove(r.root + "/2del/a1.jpg")
+	r.keys("u")
+	r.shows("Event 1 of 3")
+	r.shows("no longer in the trash folder")
+	r.want("2del")
+	r.keys("e", "beach", "esc", "enter")
+	r.want("lib", "lib/2025/2025-12/2025-12-12_110000 beach.jpg")
+}

@@ -88,6 +88,25 @@ func TestReject(t *testing.T) {
 	w.want(before...)
 }
 
+func TestUndoSaysWhatIsLost(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/blurry.jpg", "x", noon)
+	w.add("inbox/fine.jpg", "yy", noon)
+	r, err := inbox.Scan(inbox.Options{Inbox: w.root + "/inbox", Zone: time.UTC, Now: time.Now(), ReadMeta: noMeta})
+	w.must(err)
+	_, err = w.importer().Reject(r.Units)
+	w.must(err)
+	os.Remove(w.root + "/2del/blurry.jpg")
+	var lost *LostError
+	if err := w.undo(); !errors.As(err, &lost) || !slices.Equal(lost.Files, []string{w.root + "/inbox/blurry.jpg"}) {
+		t.Errorf("err = %v", err)
+	}
+	w.want("inbox/fine.jpg=yy")
+	if err := w.undo(); !errors.Is(err, ErrNothingToUndo) { // so earlier work can be undone
+		t.Errorf("second undo: %v", err)
+	}
+}
+
 func TestRelabel(t *testing.T) {
 	w := newWorld(t)
 	d := "lib/2025/2025-12/"

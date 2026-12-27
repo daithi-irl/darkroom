@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"darkroom/internal/inbox"
 	"darkroom/internal/media"
@@ -14,9 +15,27 @@ import (
 // ErrNothingToUndo means the journal has no batch left to undo.
 var ErrNothingToUndo = errors.New("nothing to undo")
 
+// LostError lists originals that could not go back to the inbox, because they
+// are no longer in the trash folder. Everything else was undone.
+type LostError struct{ Files []string }
+
+func (e *LostError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "undone, but these are no longer in the trash folder, so they are not back in the inbox:")
+	for i, f := range e.Files {
+		if i == 10 {
+			fmt.Fprintf(&b, "\n  ... and %d more", len(e.Files)-i)
+			break
+		}
+		fmt.Fprintf(&b, "\n  %s", f)
+	}
+	return b.String()
+}
+
 // Undo reverses the latest batch. Originals go back to the inbox and library
 // copies move to the trash folder; nothing is deleted. If it is interrupted,
 // running it again carries on. want, if set, must be the latest batch's ID.
+// The error is a LostError if all that could be undone was.
 func Undo(library, trash, want string) (Batch, error) {
 	s, err := openSession(library)
 	if err != nil {
@@ -39,7 +58,24 @@ func Undo(library, trash, want string) (Batch, error) {
 			return b, err
 		}
 	}
-	return b, s.log(opUndone, b.ID, "", "")
+	var lost []string
+	for _, r := range b.Records {
+		if r.Op != opSetAside {
+			continue
+		}
+		if back, err := exists(r.From); err != nil {
+			return b, err
+		} else if !back {
+			lost = append(lost, r.From)
+		}
+	}
+	if err := s.log(opUndone, b.ID, "", ""); err != nil {
+		return b, err
+	}
+	if len(lost) > 0 {
+		return b, &LostError{lost}
+	}
+	return b, nil
 }
 
 func (s *session) reverse(r Record, library, trash string) error {
@@ -55,7 +91,8 @@ func (s *session) reverse(r Record, library, trash string) error {
 	case opSetAside:
 		if !there {
 			// Already restored, or the trash was emptied. In the second case
-			// the library copy, reversed later, is what goes back.
+			// the library copy, reversed later, is what goes back; Undo checks
+			// at the end that something did.
 			return nil
 		}
 		return s.putBack(r.To, r.From, back)
