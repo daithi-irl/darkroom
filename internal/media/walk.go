@@ -29,6 +29,13 @@ func init() {
 	}
 }
 
+// appLibraries are folders that belong to an app, which moving files would
+// damage. An album such as "st. mary's library" is not one.
+var appLibraries = map[string]bool{
+	".photoslibrary": true, ".photolibrary": true, ".migratedphotolibrary": true,
+	".aplibrary": true, ".migratedaplibrary": true, ".imovielibrary": true, ".lrlibrary": true,
+}
+
 // KindOf decides from the file extension.
 func KindOf(path string) Kind {
 	return kinds[strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))]
@@ -72,7 +79,7 @@ func Walk(root string) (Listing, error) {
 				return nil
 			case strings.HasPrefix(name, "."):
 				return fs.SkipDir
-			case strings.HasSuffix(strings.ToLower(name), "library") && strings.Contains(name, "."):
+			case appLibraries[strings.ToLower(filepath.Ext(name))]:
 				skip("app-managed library; export its photos instead")
 				return fs.SkipDir
 			}

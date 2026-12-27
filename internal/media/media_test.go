@@ -50,7 +50,8 @@ func TestPickDate(t *testing.T) {
 
 func TestWalk(t *testing.T) {
 	d := t.TempDir()
-	for _, p := range []string{"a.JPG", "sub/b.mov", "notes.txt", ".hidden.jpg", ".c.heic.icloud", ".git/x.jpg", "My.photoslibrary/originals/z.heic"} {
+	for _, p := range []string{"a.JPG", "sub/b.mov", "notes.txt", ".hidden.jpg", ".c.heic.icloud", ".git/x.jpg", "My.photoslibrary/originals/z.heic",
+		"Old.APLIBRARY/z.jpg", "2025-12 st.-mary's-library/c.jpg"} {
 		os.MkdirAll(filepath.Dir(filepath.Join(d, p)), 0o755)
 		os.WriteFile(filepath.Join(d, p), []byte("x"), 0o644)
 	}
@@ -60,10 +61,10 @@ func TestWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Files) != 2 || l.Files[0].Kind != Photo || l.Files[1].Kind != Video {
+	if len(l.Files) != 3 || l.Files[1].Kind != Photo || l.Files[2].Kind != Video {
 		t.Errorf("files = %+v", l.Files)
 	}
-	if len(l.Others) != 1 || len(l.Problems) != 4 {
+	if len(l.Others) != 1 || len(l.Problems) != 5 {
 		t.Errorf("others %q\nproblems %q", l.Others, l.Problems)
 	}
 }
