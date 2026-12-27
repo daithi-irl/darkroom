@@ -206,7 +206,7 @@ darkroom show 3
 darkroom undo
 ```
 
-It shows the latest change and asks first. Run it again to go back further, or use `darkroom undo --list` to see recent changes. Undoing an import returns the originals to the inbox and moves the library copies to `undone` inside your `PHOTO_TRASH` folder. If you have already emptied that folder, the library copy goes back to the inbox instead.
+It shows the latest change and asks first. Run it again to go back further, or use `darkroom undo --list` to see recent changes. Undoing an import returns the originals to the inbox and moves the library copies to `undone` inside your `PHOTO_TRASH` folder. If you have already emptied that folder, the library copy goes back to the inbox instead. A rejected photo has no library copy, so it cannot be brought back once that folder is emptied.
 
 **Correct a filed photo.** Search for it, then use its number:
 
