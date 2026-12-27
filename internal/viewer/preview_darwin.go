@@ -100,11 +100,7 @@ func (a app) close(paths []string) error {
 	}
 	want := map[string]bool{}
 	for _, p := range paths {
-		real, err := realPath(p)
-		if err != nil {
-			return err
-		}
-		want[key(real)] = true
+		want[key(lastPath(p))] = true
 	}
 	docs, err := a.documents()
 	if err != nil {
@@ -155,17 +151,25 @@ func (a app) documents() ([]document, error) {
 		if p == "" {
 			continue
 		}
-		real, err := realPath(p)
-		if err != nil {
-			real = p // the file has gone, but its window is still open
-		}
-		docs = append(docs, document{p, real})
+		docs = append(docs, document{p, lastPath(p)})
 	}
 	return docs, nil
 }
 
 // key makes paths comparable: Preview reports accents as separate characters.
 func key(p string) string { return norm.NFC.String(p) }
+
+// lastPath is realPath for a file that may have gone while its window stayed
+// open, so that it can still be closed.
+func lastPath(p string) string {
+	if real, err := realPath(p); err == nil {
+		return real
+	}
+	if dir, err := realPath(filepath.Dir(p)); err == nil {
+		return filepath.Join(dir, filepath.Base(p))
+	}
+	return p
+}
 
 func realPath(p string) (string, error) {
 	abs, err := filepath.Abs(p)

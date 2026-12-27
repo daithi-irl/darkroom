@@ -9,6 +9,23 @@ import (
 	"time"
 )
 
+func TestLastPath(t *testing.T) {
+	d := t.TempDir()
+	real, _ := filepath.EvalSymlinks(d)
+	os.Mkdir(d+"/disk", 0o755)
+	os.Symlink(d+"/disk", d+"/link")
+	os.WriteFile(d+"/disk/a.png", nil, 0o644)
+	for p, want := range map[string]string{
+		d + "/link/a.png":    real + "/disk/a.png",
+		d + "/link/gone.png": real + "/disk/gone.png",
+		d + "/none/gone.png": d + "/none/gone.png",
+	} {
+		if got := lastPath(p); got != want {
+			t.Errorf("%s = %s, want %s", p, got, want)
+		}
+	}
+}
+
 // Drives the real Preview app, so it only runs when asked:
 //
 //	PHOTO_PREVIEW_TEST=1 go test ./internal/viewer
@@ -84,6 +101,22 @@ func TestPreview(t *testing.T) {
 	}
 	if err := v.Open(filepath.Join(dir, "missing.png")); err == nil {
 		t.Error("opening a missing file should fail")
+	}
+
+	// Deleting a photo that is on screen must not stop the others closing.
+	other := filepath.Join(dir, "other.png")
+	data, _ := os.ReadFile(renamed)
+	os.WriteFile(other, data, 0o644)
+	paths = []string{renamed, other}
+	if err := v.Open(paths...); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(renamed)
+	if err := v.Close(paths...); err != nil {
+		t.Errorf("closing after a deletion: %v", err)
+	}
+	if isOpen(other) {
+		t.Error("the other photo is still open")
 	}
 }
 
