@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,39 @@ func TestRelabel(t *testing.T) {
 	// Choosing nothing changes nothing.
 	if plan, err = PlanRelabel(w.root+"/lib", false, nil, merge); err != nil || len(plan) != 0 {
 		t.Errorf("plan = %v, %v", plan, err)
+	}
+}
+
+// Stopping between the halves of a Live Photo must not split it.
+func TestInterruptedRelabelKeepsPairs(t *testing.T) {
+	d := "lib/2025/2025-12/"
+	tag := func(n *filename.Name) {
+		if !slices.Contains(n.Tags, "sea") {
+			n.Tags = append(n.Tags, "sea")
+		}
+	}
+	for _, logged := range []bool{true, false} {
+		w := newWorld(t)
+		w.add(d+"2025-12-12_120000 a.heic", "1", "")
+		w.add(d+"2025-12-12_120000 a.mov", "2", "")
+		w.add(d+"2025-12-12_120000-2 a.jpg", "another photo", "")
+		before := w.files()
+		plan, err := PlanRelabel(w.root+"/lib", true, nil, tag)
+		w.must(err)
+		i := slices.IndexFunc(plan, func(r Rename) bool { return strings.HasSuffix(r.From, "a.heic") })
+		_, err = ApplyRenames(w.root+"/lib", plan[i:i+1])
+		w.must(err)
+		if !logged { // stopped after logging the rename but before doing it
+			w.must(os.Rename(plan[i].To, plan[i].From))
+		}
+		plan, err = PlanRelabel(w.root+"/lib", true, nil, tag)
+		w.must(err)
+		_, err = ApplyRenames(w.root+"/lib", plan)
+		w.must(err)
+		w.want(d+"2025-12-12_120000 a -- sea.heic=1", d+"2025-12-12_120000 a -- sea.mov=2", d+"2025-12-12_120000-2 a -- sea.jpg=another photo")
+		w.must(w.undo())
+		w.must(w.undo())
+		w.want(before...)
 	}
 }
 

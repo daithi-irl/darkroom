@@ -57,6 +57,10 @@ func PlanRelabel(root string, all bool, only []string, change func(*filename.Nam
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
+	partner, err := unfinished(root)
+	if err != nil {
+		return nil, err
+	}
 
 	n := namer{root: root, used: map[string]map[string]bool{}}
 	var plan []Rename
@@ -91,7 +95,9 @@ func PlanRelabel(root string, all bool, only []string, change func(*filename.Nam
 				stem = strings.TrimSuffix(s, filepath.Ext(s))
 				step = append(step, Rename{f, filepath.Join(dir, s)})
 			}
-			if !used[fold(stem)] {
+			// A name in use is still right for the rest of a Live Photo whose
+			// first part got it before a renaming was cut short.
+			if !used[fold(stem)] || (partner[k] == noExt(step[0].To) && !anyExists(step)) {
 				used[fold(stem)] = true
 				plan = append(plan, step...)
 				break
@@ -100,6 +106,31 @@ func PlanRelabel(root string, all bool, only []string, change func(*filename.Nam
 		}
 	}
 	return plan, nil
+}
+
+// unfinished returns where the latest change, if it was a renaming, moved each
+// name to. Extensions are left out, so it also covers files not moved yet.
+func unfinished(root string) (map[string]string, error) {
+	history, err := History(root)
+	if err != nil || len(history) == 0 {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, r := range history[len(history)-1].Records {
+		if there, err := exists(r.To); err != nil {
+			return nil, err
+		} else if r.Op == opRenamed && there {
+			out[noExt(r.From)] = noExt(r.To)
+		}
+	}
+	return out, nil
+}
+
+func anyExists(step []Rename) bool {
+	return slices.ContainsFunc(step, func(r Rename) bool {
+		there, err := exists(r.To)
+		return there || err != nil
+	})
 }
 
 func noExt(p string) string { return fold(strings.TrimSuffix(p, filepath.Ext(p))) }
@@ -112,10 +143,17 @@ func ApplyRenames(root string, plan []Rename) (done int, err error) {
 	}
 	defer s.close()
 	for _, r := range plan {
-		if err := moveNew(r.From, r.To); err != nil {
+		if there, err := exists(r.To); err != nil {
+			return done, err
+		} else if there {
+			return done, fmt.Errorf("%s already exists", r.To)
+		}
+		// Logged first, so that a renaming cut short here can be finished.
+		// Undo ignores a rename that never happened.
+		if err := s.log(opRenamed, r.From, r.To, ""); err != nil {
 			return done, err
 		}
-		if err := s.log(opRenamed, r.From, r.To, ""); err != nil {
+		if err := moveNew(r.From, r.To); err != nil {
 			return done, err
 		}
 		done++
