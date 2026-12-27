@@ -34,10 +34,10 @@ func Photos(root string) (map[string]filename.Name, []string, error) {
 	return out, foreign, nil
 }
 
-// PlanRelabel works out new names after applying change to every photo, or
-// just those in only. Files sharing a name, such as a Live Photo, stay
+// PlanRelabel works out new names after applying change to the photos in only,
+// or with all to every photo in the library. Files sharing a name, such as a Live Photo, stay
 // together. Nothing is renamed yet.
-func PlanRelabel(root string, only []string, change func(*filename.Name)) ([]Rename, error) {
+func PlanRelabel(root string, all bool, only []string, change func(*filename.Name)) ([]Rename, error) {
 	photos, _, err := Photos(root)
 	if err != nil {
 		return nil, err
@@ -48,7 +48,7 @@ func PlanRelabel(root string, only []string, change func(*filename.Name)) ([]Ren
 	}
 	sets := map[string][]string{}
 	for p := range photos {
-		if key := noExt(p); only == nil || chosen[key] {
+		if key := noExt(p); all || chosen[key] {
 			sets[key] = append(sets[key], p)
 		}
 	}

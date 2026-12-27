@@ -148,9 +148,10 @@ func confirm(cmd *cli.Command, question string) bool {
 	return false
 }
 
-// relabel previews a change of names, asks, and carries it out.
-func relabel(cmd *cli.Command, root string, only []string, yes bool, change func(*filename.Name)) (bool, error) {
-	plan, err := library.PlanRelabel(root, only, change)
+// relabel previews a change of names, asks, and carries it out. With all, the
+// change is for every photo in the library.
+func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, change func(*filename.Name)) (bool, error) {
+	plan, err := library.PlanRelabel(root, all, only, change)
 	if err != nil {
 		return false, err
 	}
@@ -259,7 +260,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if !exists && merge {
 				return fmt.Errorf("no %s called %s; to rename: darkroom %s rename %s %s", one, w[1], name, w[0], w[1])
 			}
-			ok, err := relabel(cmd, lib, nil, yes, swap(w[0], w[1]))
+			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], w[1]))
 			if !ok || err != nil {
 				return err
 			}
@@ -278,7 +279,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if _, ok := have[w[0]]; !ok {
 				return fmt.Errorf("no %s called %s", one, w[0])
 			}
-			ok, err := relabel(cmd, lib, nil, yes, swap(w[0], ""))
+			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], ""))
 			if !ok || err != nil {
 				return err
 			}
@@ -359,7 +360,7 @@ func editCommand(getenv func(string) string) *cli.Command {
 					}
 				}
 			}
-			_, err = relabel(cmd, lib, files, yes, func(n *filename.Name) {
+			_, err = relabel(cmd, lib, false, files, yes, func(n *filename.Name) {
 				if cmd.Flags().Changed("desc") {
 					n.Description = desc
 				}

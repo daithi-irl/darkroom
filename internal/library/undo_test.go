@@ -104,7 +104,7 @@ func TestRelabel(t *testing.T) {
 			}
 		}
 	}
-	plan, err := PlanRelabel(w.root+"/lib", nil, merge)
+	plan, err := PlanRelabel(w.root+"/lib", true, nil, merge)
 	w.must(err)
 	w.want(before...) // planning changes nothing
 	_, err = ApplyRenames(w.root+"/lib", plan)
@@ -121,13 +121,18 @@ func TestRelabel(t *testing.T) {
 	}
 
 	// Choosing one half of a Live Photo changes both.
-	plan, err = PlanRelabel(w.root+"/lib", []string{w.root + "/" + d + "2025-12-12_120000-2 a -- italy @jun.mov"}, func(n *filename.Name) { n.Description = "b" })
+	plan, err = PlanRelabel(w.root+"/lib", false, []string{w.root + "/" + d + "2025-12-12_120000-2 a -- italy @jun.mov"}, func(n *filename.Name) { n.Description = "b" })
 	w.must(err)
 	if len(plan) != 2 {
 		t.Errorf("plan = %v", plan)
 	}
 	w.must(w.undo())
 	w.want(before...)
+
+	// Choosing nothing changes nothing.
+	if plan, err = PlanRelabel(w.root+"/lib", false, nil, merge); err != nil || len(plan) != 0 {
+		t.Errorf("plan = %v, %v", plan, err)
+	}
 }
 
 func TestWords(t *testing.T) {

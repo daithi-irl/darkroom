@@ -206,10 +206,13 @@ func resolveResults(lib string, args []string) ([]string, error) {
 		if err := load(); err != nil {
 			return nil, err
 		}
+		if len(last) == 0 {
+			return nil, errors.New("the latest search found nothing; search again first")
+		}
 		if a == "all" {
 			lo, hi = 1, len(last)
 		}
-		if a != "all" && (lo < 1 || hi > len(last) || lo > hi) {
+		if lo < 1 || hi > len(last) || lo > hi {
 			return nil, fmt.Errorf("%s: the latest search has %s", a, count(len(last), "result"))
 		}
 		for _, p := range last[lo-1 : hi] {
