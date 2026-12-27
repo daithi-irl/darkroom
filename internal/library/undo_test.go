@@ -75,6 +75,21 @@ func TestUndoKeepsNewFileInInbox(t *testing.T) {
 	w.want("inbox/a.jpg=another photo", "2del/a.jpg=one", "lib/2025/2025-12/2025-12-12_120000.jpg=one")
 }
 
+func TestUndoIsNotFooledByAnotherFile(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/a.jpg", "one", noon)
+	w.must(w.run(Details{}))
+	os.Remove(w.root + "/2del/a.jpg")
+	w.add("inbox/a.jpg", "two", noon) // same name and size
+	if err := w.undo(); err == nil {
+		t.Error("want an error")
+	}
+	w.want("inbox/a.jpg=two", "lib/2025/2025-12/2025-12-12_120000.jpg=one")
+	os.Remove(w.root + "/inbox/a.jpg")
+	w.must(w.undo())
+	w.want("inbox/a.jpg=one")
+}
+
 func TestReject(t *testing.T) {
 	w := newWorld(t)
 	w.add("inbox/blurry.jpg", "x", noon)

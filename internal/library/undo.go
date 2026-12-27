@@ -126,6 +126,12 @@ func (s *session) reverse(r Record, library, trash string) error {
 		if sum != r.SHA256 {
 			return fmt.Errorf("%s has been edited since it was filed, so it was left alone", r.To)
 		}
+		// Only give up the library copy if the original really is back.
+		if orig, err := inbox.HashFile(r.From); err != nil {
+			return err
+		} else if orig != r.SHA256 {
+			return fmt.Errorf("cannot restore %s: a different file with that name is there now", r.From)
+		}
 		f, err := statFile(r.To)
 		if err != nil {
 			return err
