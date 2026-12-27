@@ -1,0 +1,159 @@
+package library
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"darkroom/internal/filename"
+	"darkroom/internal/inbox"
+	"darkroom/internal/media"
+)
+
+func (w *world) undo() error {
+	_, err := Undo(w.root+"/lib", w.root+"/2del", "")
+	return err
+}
+
+func noMeta([]string) (map[string]media.Meta, error) { return nil, nil }
+
+func (w *world) must(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestUndoImport(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/p/a.heic", "photo", noon)
+	w.add("inbox/p/a.mov", "the video", noon)
+	w.add("inbox/dup.heic", "photo", noon)
+	before := w.files()
+	w.must(w.run(Details{Album: "trip"}))
+	w.must(w.undo())
+	w.want(append(before, "2del/undone/2025-12-12_120000.heic=photo", "2del/undone/2025-12-12_120000.mov=the video")...)
+	if _, err := os.Stat(w.root + "/lib/2025"); err == nil {
+		t.Error("empty album folder was left behind")
+	}
+	if err := w.undo(); !errors.Is(err, ErrNothingToUndo) {
+		t.Errorf("second undo: %v", err)
+	}
+	w.must(w.run(Details{})) // and it can be imported again
+}
+
+func TestUndoAfterTrashWasEmptied(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/a.jpg", "only copy", noon)
+	w.must(w.run(Details{}))
+	os.Remove(w.root + "/2del/a.jpg")
+	w.must(w.undo())
+	w.want("inbox/a.jpg=only copy")
+}
+
+func TestUndoRefusesToLoseEdits(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/a.jpg", "one", noon)
+	w.must(w.run(Details{}))
+	w.add("lib/2025/2025-12/2025-12-12_120000.jpg", "edited", "")
+	if err := w.undo(); err == nil {
+		t.Error("want an error")
+	}
+	w.want("inbox/a.jpg=one", "lib/2025/2025-12/2025-12-12_120000.jpg=edited")
+}
+
+func TestUndoKeepsNewFileInInbox(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/a.jpg", "one", noon)
+	w.must(w.run(Details{}))
+	w.add("inbox/a.jpg", "another photo", noon)
+	if err := w.undo(); err == nil {
+		t.Error("want an error")
+	}
+	w.want("inbox/a.jpg=another photo", "2del/a.jpg=one", "lib/2025/2025-12/2025-12-12_120000.jpg=one")
+}
+
+func TestReject(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/blurry.jpg", "x", noon)
+	before := w.files()
+	r, err := inbox.Scan(inbox.Options{Inbox: w.root + "/inbox", Zone: time.UTC, Now: time.Now(), ReadMeta: noMeta})
+	w.must(err)
+	_, err = w.importer().Reject(r.Units)
+	w.must(err)
+	w.want("2del/blurry.jpg=x")
+	w.must(w.undo())
+	w.want(before...)
+}
+
+func TestRelabel(t *testing.T) {
+	w := newWorld(t)
+	d := "lib/2025/2025-12/"
+	w.add(d+"2025-12-12_120000 a -- italia @jun.heic", "1", "")
+	w.add(d+"2025-12-12_120000 a -- italia @jun.mov", "2", "")
+	w.add(d+"2025-12-12_120000 a -- italy @jun.jpg", "3", "")
+	w.add(d+"2025-12-13 b -- food.jpg", "4", "")
+	w.add(d+"foreign.jpg", "5", "")
+	before := w.files()
+	merge := func(n *filename.Name) {
+		for i, t := range n.Tags {
+			if t == "italia" {
+				n.Tags[i] = "italy"
+			}
+		}
+	}
+	plan, err := PlanRelabel(w.root+"/lib", nil, merge)
+	w.must(err)
+	w.want(before...) // planning changes nothing
+	_, err = ApplyRenames(w.root+"/lib", plan)
+	w.must(err)
+	after := []string{
+		d + "2025-12-12_120000-2 a -- italy @jun.heic=1", d + "2025-12-12_120000-2 a -- italy @jun.mov=2",
+		d + "2025-12-12_120000 a -- italy @jun.jpg=3", d + "2025-12-13 b -- food.jpg=4", d + "foreign.jpg=5"}
+	w.want(after...)
+
+	v, err := LoadVocabulary(w.root + "/lib")
+	w.must(err)
+	if v.Tags["italy"] != 2 || v.People["jun"] != 2 || v.Tags["food"] != 1 || len(v.Tags) != 2 {
+		t.Errorf("vocabulary = %+v", v)
+	}
+
+	// Choosing one half of a Live Photo changes both.
+	plan, err = PlanRelabel(w.root+"/lib", []string{w.root + "/" + d + "2025-12-12_120000-2 a -- italy @jun.mov"}, func(n *filename.Name) { n.Description = "b" })
+	w.must(err)
+	if len(plan) != 2 {
+		t.Errorf("plan = %v", plan)
+	}
+	w.must(w.undo())
+	w.want(before...)
+}
+
+func TestWords(t *testing.T) {
+	d := t.TempDir()
+	if err := EditWords(d, Tags, []string{"b", "a", "b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := EditWords(d, Tags, []string{"c"}, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := readWords(d, Tags); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("words = %v", got)
+	}
+}
+
+// A journal line cut short by a crash must not hide or spoil the others.
+func TestJournalSurvivesCrash(t *testing.T) {
+	w := newWorld(t)
+	w.add("inbox/a.jpg", "one", noon)
+	w.must(w.run(Details{}))
+	f, _ := os.OpenFile(w.root+"/lib/.photo/journal.jsonl", os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"time":"2026`)
+	f.Close()
+	w.add("inbox/b.jpg", "two", noon)
+	w.must(w.run(Details{}))
+	if h, err := History(w.root + "/lib"); err != nil || len(h) != 2 {
+		t.Errorf("history = %v, %v", h, err)
+	}
+}

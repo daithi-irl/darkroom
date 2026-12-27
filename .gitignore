@@ -1,0 +1,4 @@
+# The compiled program (build it with: go build -o darkroom .)
+/darkroom
+
+.DS_Store
