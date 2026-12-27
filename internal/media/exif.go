@@ -37,6 +37,13 @@ func ReadMeta(paths []string) (map[string]Meta, error) {
 	if _, err := exec.LookPath("exiftool"); err != nil {
 		return nil, errors.New("ExifTool is not installed; run: brew install exiftool")
 	}
+	for _, p := range paths {
+		// Each path is one line of ExifTool's input, so a line break in a
+		// name could add options, and some of those run commands.
+		if strings.ContainsAny(p, "\r\n") {
+			return nil, fmt.Errorf("%q has a line break in its name; rename it first", p)
+		}
+	}
 	var (
 		mu   sync.Mutex
 		wg   sync.WaitGroup

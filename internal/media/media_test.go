@@ -89,3 +89,20 @@ func TestReadMetaWithExifTool(t *testing.T) {
 		t.Errorf("meta = %+v", m)
 	}
 }
+
+// A name must never be able to add options to ExifTool's input.
+func TestReadMetaRefusesLineBreaks(t *testing.T) {
+	if _, err := exec.LookPath("exiftool"); err != nil {
+		t.Skip("exiftool not installed")
+	}
+	d := t.TempDir()
+	t.Chdir(d)
+	p := filepath.Join(d, "x.jpg\n-if\nsystem(q(touch INJECTED))\n-q.jpg")
+	WriteTestJPEG(t, p, 1)
+	if _, err := ReadMeta([]string{p}); err == nil {
+		t.Error("want an error")
+	}
+	if _, err := os.Stat("INJECTED"); err == nil {
+		t.Error("the name ran a command")
+	}
+}
