@@ -284,3 +284,17 @@ func TestRetryDoesNotFileTwice(t *testing.T) {
 	r.keys("e", "lunch", "esc", "enter", "u", "enter")
 	r.want("lib", "lib/2025/2025-12/2025-12-12_100000 beach.jpg", "lib/2025/2025-12/2025-12-12_110000 lunch.jpg")
 }
+
+func TestFailureWhileQuittingIsKept(t *testing.T) {
+	r := start(t)
+	r.keys("e", "beach", "esc")
+	os.Chmod(r.root+"/2del", 0o500)
+	defer os.Chmod(r.root+"/2del", 0o755)
+	_, save := r.m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	msg := save()
+	r.keys("q")
+	r.m.Update(msg)
+	if r.m.failed == nil {
+		t.Error("the error was dropped")
+	}
+}

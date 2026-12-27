@@ -70,6 +70,7 @@ type model struct {
 	busy    string // what is being done, or ""
 	stop    *atomic.Bool
 	leaving bool
+	failed  error // what went wrong while leaving, for after the screen closes
 	w, h    int
 	name    string // preview of the new name
 	send    func(tea.Msg)
@@ -108,7 +109,7 @@ func Run(o Options) (filed, rejected int, err error) {
 			}
 		}
 	}
-	return filed, rejected, errors.Join(err, m.scr.clear())
+	return filed, rejected, errors.Join(err, m.failed, m.scr.clear())
 }
 
 func newModel(o Options) *model {
@@ -544,6 +545,7 @@ func (m *model) finished(r savedMsg) tea.Cmd {
 		j.done, j.touched = true, false
 	}
 	if m.leaving {
+		m.failed = r.err
 		return tea.Quit
 	}
 	if r.err != nil {
@@ -597,6 +599,7 @@ func (m *model) startUndo() tea.Cmd {
 func (m *model) undone(r undoneMsg) tea.Cmd {
 	m.busy = ""
 	if m.leaving {
+		m.failed = r.err
 		return tea.Quit
 	}
 	var lost *library.LostError
