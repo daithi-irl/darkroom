@@ -186,7 +186,11 @@ func resolveResults(lib string, args []string) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, abs)
+			real, err := filepath.EvalSymlinks(abs) // as the settings are
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, real)
 			continue
 		}
 		lo, hi := 0, 0

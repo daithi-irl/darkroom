@@ -20,7 +20,7 @@ const (
 // Vars lists every setting in display order.
 var Vars = []string{InboxVar, TrashVar, LibraryVar}
 
-// Config maps each variable that is set to a clean, absolute path.
+// Config maps each variable that is set to an absolute path without symlinks.
 type Config struct{ dirs map[string]string }
 
 // Dir returns the directory for a variable, or "" if it is not set.
@@ -48,7 +48,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
-		c.dirs[name] = dir
+		c.dirs[name] = resolve(dir) // a folder listing does not follow a link
 	}
 	for i, a := range Vars {
 		for _, b := range Vars[i+1:] {

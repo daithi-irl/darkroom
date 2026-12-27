@@ -13,7 +13,7 @@ func env(inbox, trash, library string) func(string) string {
 }
 
 func TestLoadValid(t *testing.T) {
-	d := t.TempDir()
+	d := resolve(t.TempDir())
 	c, err := Load(env(d+"/in box/", d+"/2del", d+"/lib"))
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +32,19 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+func TestSymlinksAreResolved(t *testing.T) {
+	d := resolve(t.TempDir())
+	os.Mkdir(d+"/disk", 0o755)
+	os.Symlink(d+"/disk", d+"/link")
+	if _, err := Load(env(d+"/a", d+"/link/new", d+"/link")); err == nil {
+		t.Error("the trash folder is inside the library")
+	}
+	c, err := Load(env(d+"/a", d+"/b", d+"/link"))
+	if err != nil || c.Dir(LibraryVar) != d+"/disk" {
+		t.Errorf("library = %q, %v", c.Dir(LibraryVar), err)
+	}
+}
+
 func TestRequireNamesUnset(t *testing.T) {
 	c, err := Load(env(t.TempDir(), "", "  "))
 	if err != nil {
@@ -44,7 +57,7 @@ func TestRequireNamesUnset(t *testing.T) {
 }
 
 func TestHomeExpansion(t *testing.T) {
-	home := t.TempDir()
+	home := resolve(t.TempDir())
 	t.Setenv("HOME", home)
 	c, err := Load(env("~/inbox", "", ""))
 	if err != nil || c.Dir(InboxVar) != filepath.Join(home, "inbox") {

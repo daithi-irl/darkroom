@@ -100,3 +100,22 @@ func TestAllMeansTheLatestResults(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestLibraryBehindSymlink(t *testing.T) {
+	l := newLab(t)
+	l.env["PHOTO_LIBRARY"] = l.dir + "/link"
+	os.Symlink(l.dir+"/lib", l.dir+"/link")
+	l.photo("inbox/a.jpg", 1)
+	l.must("import", l.dir+"/inbox", "--date", "2020", "--desc", "beach")
+	if out := l.must("search", "beach"); !strings.Contains(out, "1 match") {
+		t.Error(out)
+	}
+	l.photo("inbox/again.jpg", 1)
+	if out := l.must("import", l.dir+"/inbox", "--date", "2020"); !strings.Contains(out, "already in the library") {
+		t.Error(out)
+	}
+	l.must("edit", l.dir+"/link/2020/2020 beach.jpg", "--tag", "sea", "-y")
+	if got := l.library(); got != "2020 beach -- sea.jpg" {
+		t.Error(got)
+	}
+}
