@@ -108,14 +108,14 @@ func EditWords(root string, k Kind, add, remove []string) error {
 	slices.Sort(words)
 	words = slices.Compact(words)
 	p := wordFile(root, k)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
 	text := ""
 	if len(words) > 0 {
 		text = strings.Join(words, "\n") + "\n"
 	}
-	if err := os.WriteFile(p+".new", []byte(text), 0o644); err != nil {
+	if err := os.WriteFile(p+".new", []byte(text), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(p+".new", p)

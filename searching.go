@@ -99,7 +99,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			if err != nil {
 				return err
 			}
-			return os.WriteFile(lastSearch(lib), data, 0o644)
+			return os.WriteFile(lastSearch(lib), data, 0o600)
 		},
 	}
 	f := cmd.Flags()

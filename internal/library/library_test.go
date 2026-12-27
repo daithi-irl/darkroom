@@ -255,3 +255,19 @@ func TestSecondImportIsLockedOut(t *testing.T) {
 		t.Error("a second import ran at the same time")
 	}
 }
+
+func TestPrivatePhotosStayPrivate(t *testing.T) {
+	w := newWorld(t)
+	for name, mode := range map[string]os.FileMode{"private": 0o600, "shared": 0o644, "locked": 0o400} {
+		w.add("inbox/"+name+".jpg", name, noon)
+		os.Chmod(w.root+"/inbox/"+name+".jpg", mode)
+		w.must(w.run(Details{Description: name}))
+		info, err := os.Stat(w.root + "/lib/2025/2025-12/2025-12-12_120000 " + name + ".jpg")
+		if want := mode | 0o600; err != nil || info.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v; want %v", name, info.Mode().Perm(), err, want)
+		}
+	}
+	if info, _ := os.Stat(w.root + "/lib/.photo"); info.Mode().Perm() != 0o700 {
+		t.Errorf(".photo folder: %v", info.Mode().Perm())
+	}
+}

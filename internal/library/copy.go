@@ -147,7 +147,8 @@ func unchanged(f media.File) error {
 }
 
 // copyChecked copies a file next to the library, then reads the copy back
-// from disk and compares it with what was read from the original.
+// from disk and compares it with what was read from the original. The copy is
+// no more widely readable than the original.
 func copyChecked(f media.File, tmpDir string, tamper func(string)) (tmp, sum string, err error) {
 	if err := unchanged(f); err != nil {
 		return "", "", err
@@ -157,6 +158,10 @@ func copyChecked(f media.File, tmpDir string, tamper func(string)) (tmp, sum str
 		return "", "", err
 	}
 	defer src.Close()
+	info, err := src.Stat()
+	if err != nil {
+		return "", "", err
+	}
 	dst, err := os.CreateTemp(tmpDir, ".copy-*")
 	if err != nil {
 		return "", "", err
@@ -173,7 +178,7 @@ func copyChecked(f media.File, tmpDir string, tamper func(string)) (tmp, sum str
 	if _, err := io.Copy(io.MultiWriter(dst, h), src); err != nil {
 		return "", "", err
 	}
-	if err := errors.Join(dst.Chmod(0o644), dst.Sync(), dst.Close()); err != nil {
+	if err := errors.Join(dst.Chmod(info.Mode().Perm()|0o600), dst.Sync(), dst.Close()); err != nil {
 		return "", "", err
 	}
 	if tamper != nil {

@@ -49,11 +49,11 @@ func journalPath(library string) string {
 func openSession(library string) (*session, error) {
 	state := filepath.Join(library, StateDir)
 	s := &session{tmpDir: filepath.Join(state, "tmp"), batch: time.Now().Format("20060102-150405.000000000")}
-	if err := os.MkdirAll(s.tmpDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.tmpDir, 0o700); err != nil {
 		return nil, err
 	}
 	var err error
-	if s.lock, err = os.OpenFile(filepath.Join(state, "lock"), os.O_CREATE|os.O_RDWR, 0o644); err != nil {
+	if s.lock, err = os.OpenFile(filepath.Join(state, "lock"), os.O_CREATE|os.O_RDWR, 0o600); err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(s.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -68,7 +68,7 @@ func openSession(library string) (*session, error) {
 	for _, p := range stale {
 		os.Remove(p)
 	}
-	if s.journal, err = os.OpenFile(journalPath(library), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o644); err != nil {
+	if s.journal, err = os.OpenFile(journalPath(library), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600); err != nil {
 		s.lock.Close()
 		return nil, err
 	}
