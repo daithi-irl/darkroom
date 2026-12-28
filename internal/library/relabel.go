@@ -117,9 +117,12 @@ func unfinished(root string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for _, r := range history[len(history)-1].Records {
+		if r.Op != opRenamed {
+			continue
+		}
 		if there, err := exists(r.To); err != nil {
 			return nil, err
-		} else if r.Op == opRenamed && there {
+		} else if there {
 			out[noExt(r.From)] = noExt(r.To)
 		}
 	}
@@ -135,13 +138,19 @@ func anyExists(step []Rename) bool {
 
 func noExt(p string) string { return fold(strings.TrimSuffix(p, filepath.Ext(p))) }
 
-// ApplyRenames carries out the plan as one batch that can be undone.
-func ApplyRenames(root string, plan []Rename) (done int, err error) {
+// Relabel carries out the plan as one batch that can be undone. people, if not
+// nil, changes the people file in the same batch.
+func Relabel(root string, plan []Rename, people PeopleEdit) (done int, err error) {
 	s, err := openSession(root)
 	if err != nil {
 		return 0, err
 	}
 	defer s.close()
+	if people != nil {
+		if err := s.editPeople(root, people); err != nil {
+			return 0, err
+		}
+	}
 	for _, r := range plan {
 		if there, err := exists(r.To); err != nil {
 			return done, err

@@ -20,6 +20,7 @@ const (
 	opCopied   = "copied"    // inbox -> library
 	opSetAside = "set-aside" // inbox -> trash
 	opRenamed  = "renamed"   // within the library
+	opPeople   = "people"    // From and To are the text of the people file
 	opUndone   = "undone"    // From names the batch
 )
 
@@ -98,6 +99,14 @@ func (s *session) log(op, from, to, sum string) error {
 	return nil
 }
 
+// String describes the change for the user.
+func (r Record) String() string {
+	if r.Op == opPeople {
+		return "relationships in " + PeopleFile
+	}
+	return r.From + "\n    -> " + r.To
+}
+
 // Batch is one command's worth of changes.
 type Batch struct {
 	ID      string
@@ -116,6 +125,8 @@ func (b Batch) Summary() string {
 		return fmt.Sprintf("filed %d", n[opCopied])
 	case n[opRenamed] > 0:
 		return fmt.Sprintf("renamed %d", n[opRenamed])
+	case n[opPeople] > 0:
+		return "changed relationships"
 	}
 	return fmt.Sprintf("set aside %d", n[opSetAside])
 }

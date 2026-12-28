@@ -28,7 +28,7 @@ func (k Kind) Words(n *filename.Name) *[]string {
 }
 
 // Vocabulary counts the photos using each tag, person and album. Words added
-// by hand but not used yet have a count of 0.
+// by hand or in the people file but not used yet have a count of 0.
 type Vocabulary struct {
 	Tags, People, Albums map[string]int
 }
@@ -48,6 +48,13 @@ func LoadVocabulary(root string) (Vocabulary, error) {
 		for _, w := range words {
 			m[w] = 0
 		}
+	}
+	relations, _, err := LoadRelations(root)
+	if err != nil {
+		return v, err
+	}
+	for person := range relations {
+		v.People[person] = 0
 	}
 	photos, _, err := Photos(root)
 	if errors.Is(err, fs.ErrNotExist) {

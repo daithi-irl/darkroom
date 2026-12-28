@@ -142,7 +142,7 @@ func TestRelabel(t *testing.T) {
 	plan, err := PlanRelabel(w.root+"/lib", true, nil, merge)
 	w.must(err)
 	w.want(before...) // planning changes nothing
-	_, err = ApplyRenames(w.root+"/lib", plan)
+	_, err = Relabel(w.root+"/lib", plan, nil)
 	w.must(err)
 	after := []string{
 		d + "2025-12-12_120000-2 a -- italy @jun.heic=1", d + "2025-12-12_120000-2 a -- italy @jun.mov=2",
@@ -187,14 +187,14 @@ func TestInterruptedRelabelKeepsPairs(t *testing.T) {
 		plan, err := PlanRelabel(w.root+"/lib", true, nil, tag)
 		w.must(err)
 		i := slices.IndexFunc(plan, func(r Rename) bool { return strings.HasSuffix(r.From, "a.heic") })
-		_, err = ApplyRenames(w.root+"/lib", plan[i:i+1])
+		_, err = Relabel(w.root+"/lib", plan[i:i+1], nil)
 		w.must(err)
 		if !logged { // stopped after logging the rename but before doing it
 			w.must(os.Rename(plan[i].To, plan[i].From))
 		}
 		plan, err = PlanRelabel(w.root+"/lib", true, nil, tag)
 		w.must(err)
-		_, err = ApplyRenames(w.root+"/lib", plan)
+		_, err = Relabel(w.root+"/lib", plan, nil)
 		w.must(err)
 		w.want(d+"2025-12-12_120000 a -- sea.heic=1", d+"2025-12-12_120000 a -- sea.mov=2", d+"2025-12-12_120000-2 a -- sea.jpg=another photo")
 		w.must(w.undo())

@@ -195,6 +195,7 @@ func span(d filename.Date) (first, last string) {
 type Query struct {
 	Text         string // words, or beginnings of words, from any detail
 	Tags, People []string
+	Related      [][]string // from each list, at least one of these people
 	Album        string
 	From, To     *filename.Date
 	Kind         media.Kind // Other means any
@@ -259,6 +260,9 @@ func (x *Index) Search(q Query) ([]Hit, int, error) {
 	total := 0
 	for _, e := range x.entries {
 		if !hasAll(e.name.Tags, tags) || !hasAll(e.name.People, people) ||
+			slices.ContainsFunc(q.Related, func(any []string) bool {
+				return !slices.ContainsFunc(any, func(p string) bool { return slices.Contains(e.name.People, p) })
+			}) ||
 			(album != "" && !strings.Contains(albumKey(e.Album), album)) ||
 			(from != "" && e.last < from) || (to != "" && e.first > to) ||
 			(q.Kind != media.Other && e.kind != q.Kind) ||

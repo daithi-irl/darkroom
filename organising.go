@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"darkroom/internal/cli"
 	"darkroom/internal/config"
@@ -116,7 +118,7 @@ func undoCommand(getenv func(string) string) *cli.Command {
 			last := h[len(h)-1]
 			fmt.Fprintln(out, describe(last))
 			for _, r := range last.Records[:min(5, len(last.Records))] {
-				fmt.Fprintf(out, "  %s\n    -> %s\n", r.From, r.To)
+				fmt.Fprintf(out, "  %s\n", r)
 			}
 			if n := len(last.Records) - 5; n > 0 {
 				fmt.Fprintf(out, "  ... and %d more\n", n)
@@ -149,8 +151,8 @@ func confirm(cmd *cli.Command, question string) bool {
 }
 
 // relabel previews a change of names, asks, and carries it out. With all, the
-// change is for every photo in the library.
-func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, change func(*filename.Name)) (bool, error) {
+// change is for every photo in the library. people, if set, goes with it.
+func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, change func(*filename.Name), people library.PeopleEdit) (bool, error) {
 	plan, err := library.PlanRelabel(root, all, only, change)
 	if err != nil {
 		return false, err
@@ -158,6 +160,9 @@ func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, c
 	out := cmd.OutOrStdout()
 	if len(plan) == 0 {
 		fmt.Fprintln(out, "No photos need to change.")
+		if people != nil {
+			return true, library.EditPeople(root, people)
+		}
 		return true, nil
 	}
 	for _, r := range plan[:min(5, len(plan))] {
@@ -169,7 +174,7 @@ func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, c
 	if !yes && !confirm(cmd, fmt.Sprintf("Rename %s?", count(len(plan), "file"))) {
 		return false, nil
 	}
-	n, err := library.ApplyRenames(root, plan)
+	n, err := library.Relabel(root, plan, people)
 	fmt.Fprintf(out, "Renamed %s. To reverse this: darkroom undo\n", count(n, "file"))
 	return err == nil, err
 }
@@ -216,12 +221,22 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			}
 		}
 	}
+	// move takes a person's relationships along.
+	move := func(from, to string) library.PeopleEdit {
+		if k != library.People {
+			return nil
+		}
+		return library.MovePerson(from, to)
+	}
 	listAll := &cli.Command{
 		Use: "list", Short: "Show every " + one + " and how many photos use it", Args: cli.NoArgs,
 		RunE: func(cmd *cli.Command, _ []string) error {
-			_, have, _, err := setup(nil)
+			lib, have, _, err := setup(nil)
 			if err != nil {
 				return err
+			}
+			if k == library.People {
+				return printPeople(cmd.OutOrStdout(), lib, have)
 			}
 			printCounts(cmd.OutOrStdout(), have)
 			return nil
@@ -260,7 +275,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if !exists && merge {
 				return fmt.Errorf("no %s called %s; to rename: darkroom %s rename %s %s", one, w[1], name, w[0], w[1])
 			}
-			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], w[1]))
+			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], w[1]), move(w[0], w[1]))
 			if !ok || err != nil {
 				return err
 			}
@@ -279,7 +294,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if _, ok := have[w[0]]; !ok {
 				return fmt.Errorf("no %s called %s", one, w[0])
 			}
-			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], ""))
+			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], ""), move(w[0], ""))
 			if !ok || err != nil {
 				return err
 			}
@@ -290,7 +305,73 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 		c.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask first")
 	}
 	root.AddCommand(listAll, add, rename, merge, remove)
+	if k == library.People {
+		root.AddCommand(relationCommand(setup))
+	}
 	return root
+}
+
+// relationCommand builds "darkroom people set".
+func relationCommand(setup func([]string) (string, map[string]int, []string, error)) *cli.Command {
+	var none bool
+	cmd := &cli.Command{
+		Use:   "set <person> <relationship>...",
+		Short: "Say how someone is related to you, such as sister family",
+		Long: "Say how someone is related to you. This replaces what was set before.\nIt is kept in " + library.PeopleFile +
+			" in your library, which you can also edit yourself.",
+		Example: "  darkroom people set june sister family\n  darkroom search --relation family",
+		Args:    cli.MinimumNArgs(1),
+		RunE: func(cmd *cli.Command, args []string) error {
+			lib, have, w, err := setup(args[:1])
+			if err != nil {
+				return err
+			}
+			rels, err := library.CleanRelations(strings.Join(args[1:], ","))
+			if err != nil {
+				return err
+			}
+			if none == (len(rels) > 0) {
+				return errors.New("give at least one relationship, or --clear to remove them")
+			}
+			if err := library.EditPeople(lib, library.SetRelations(w[0], rels)); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if none {
+				fmt.Fprintf(out, "%s: no relationships\n", w[0])
+				return nil
+			}
+			fmt.Fprintf(out, "%s: %s\n", w[0], strings.Join(rels, ", "))
+			if have[w[0]] == 0 {
+				fmt.Fprintf(out, "%s is not on any photo yet. Check the spelling if that is a surprise.\n", w[0])
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&none, "clear", false, "remove their relationships")
+	return cmd
+}
+
+// printPeople is printCounts with each person's relationships.
+func printPeople(out io.Writer, lib string, have map[string]int) error {
+	r, problems, err := library.LoadRelations(lib)
+	if err != nil {
+		return err
+	}
+	printProblems(out, problems)
+	if len(have) == 0 {
+		fmt.Fprintln(out, "None yet.")
+		return nil
+	}
+	width := 0
+	for p := range have {
+		width = max(width, utf8.RuneCountInString(p))
+	}
+	for _, p := range slices.Sorted(maps.Keys(have)) {
+		line := fmt.Sprintf("%6d  %-*s  %s", have[p], width, p, strings.Join(r[p], ", "))
+		fmt.Fprintln(out, strings.TrimRight(line, " "))
+	}
+	return nil
 }
 
 func albumsCommand(getenv func(string) string) *cli.Command {
@@ -366,7 +447,7 @@ func editCommand(getenv func(string) string) *cli.Command {
 				}
 				n.Tags = append(slices.DeleteFunc(n.Tags, func(t string) bool { return slices.Contains(untag, t) }), tag...)
 				n.People = append(slices.DeleteFunc(n.People, func(p string) bool { return slices.Contains(unperson, p) }), person...)
-			})
+			}, nil)
 			return err
 		},
 	}

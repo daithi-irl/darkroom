@@ -28,6 +28,7 @@ func lastSearch(root string) string { return filepath.Join(root, library.StateDi
 func searchCommand(getenv func(string) string) *cli.Command {
 	var q index.Query
 	var from, to, kind, near string
+	var relations []string
 	cmd := &cli.Command{
 		Use:   "search [words]...",
 		Short: "Find photos by description, date, tag, person, album or place",
@@ -62,6 +63,9 @@ func searchCommand(getenv func(string) string) *cli.Command {
 				q.Kind = media.Video
 			default:
 				return errors.New("--type must be photo or video")
+			}
+			if q.Related, err = related(cmd.OutOrStdout(), lib, relations); err != nil {
+				return err
 			}
 			if near != "" {
 				p, err := findPlace(near)
@@ -105,6 +109,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 	f := cmd.Flags()
 	f.StringArrayVar(&q.Tags, "tag", "has this tag (repeat for more)")
 	f.StringArrayVar(&q.People, "person", "shows this person (repeat for more)")
+	f.StringArrayVar(&relations, "relation", "shows someone with this relationship to you, such as family")
 	f.StringVar(&q.Album, "album", "", "in an album whose name contains this")
 	f.StringVar(&from, "from", "", "taken on or after, such as 2025 or 2025-01")
 	f.StringVar(&to, "to", "", "taken on or before; 2025 includes all of 2025")
@@ -113,6 +118,41 @@ func searchCommand(getenv func(string) string) *cli.Command {
 	f.Float64Var(&q.WithinKm, "within", 10, "distance for --near, in km")
 	f.IntVar(&q.Limit, "limit", 50, "most results to show; 0 for all")
 	return cmd
+}
+
+// related finds the people with each relationship.
+func related(out io.Writer, lib string, relations []string) ([][]string, error) {
+	if len(relations) == 0 {
+		return nil, nil
+	}
+	r, problems, err := library.LoadRelations(lib)
+	if err != nil {
+		return nil, err
+	}
+	printProblems(out, problems)
+	var who [][]string
+	for _, raw := range relations {
+		w, err := filename.CleanWord("relationship", raw)
+		if err != nil {
+			return nil, err
+		}
+		people := r.Who(w)
+		if len(people) == 0 {
+			known := "none are set yet; see darkroom people set --help"
+			if all := r.All(); len(all) > 0 {
+				known = "you have: " + strings.Join(all, ", ")
+			}
+			return nil, fmt.Errorf("nobody has the relationship %s (%s)", w, known)
+		}
+		who = append(who, people)
+	}
+	return who, nil
+}
+
+func printProblems(out io.Writer, problems []string) {
+	for _, p := range problems {
+		fmt.Fprintln(out, "Ignored", p)
+	}
 }
 
 func findPlace(s string) (place.Place, error) {

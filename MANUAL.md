@@ -177,6 +177,7 @@ darkroom search --near "london, canada" --within 20
 | Option | Finds |
 |---|---|
 | `--tag`, `--person` | That tag or person. Repeat for more than one |
+| `--relation` | Someone with that [relationship to you](#how-people-are-related-to-you). Repeat for more than one |
 | `--album` | Albums whose name contains this |
 | `--from`, `--to` | Dates, such as `2025`, `2025-01` or `2025-01-31`. Both ends are included |
 | `--type` | `photo` or `video` |
@@ -234,6 +235,30 @@ darkroom tags list
 
 These commands rename files, so they show examples and ask first. `darkroom undo` reverses them.
 
+### How people are related to you
+
+```bash
+darkroom people set june sister family
+```
+
+This replaces anything set for June before. `darkroom people list` shows the relationships, and `darkroom people set june --clear` removes them. Then you can search by relationship:
+
+```bash
+darkroom search --relation family
+```
+
+To find photos showing both a friend and a cousin, use `--relation friend --relation cousin`.
+
+They are kept in `people.txt` at the top of your library. You can edit it in any text editor; lines starting with `#` are notes:
+
+```
+# My people
+june: sister, family
+mary-smith: friend, best-friend
+```
+
+Renaming, merging or removing a person updates this file too, and `darkroom undo` reverses it. If you have edited the file since, undo leaves it alone and says so.
+
 ## Importing without the review screen
 
 To give the same details to a file or a whole folder:
@@ -264,6 +289,8 @@ darkroom import ~/Pictures/inbox/pompeii --desc "pompeii graffiti" --tag italy -
 ## Moving to a new computer
 
 Copy the whole library folder, install the tool and set `PHOTO_LIBRARY` to the new location. There is nothing to export.
+
+**Take `people.txt` with you.** It is the one thing that cannot be rebuilt from your photos: they show that June is there, not that she is your sister. It is at the top of the library, so it comes along when you copy the whole folder.
 
 Descriptions, dates, tags and people are in the filenames, and albums are the folder names. **Keep the year and album folders**: if you put every photo in one folder, you lose the albums.
 
@@ -336,6 +363,7 @@ Install ExifTool with your package manager. On Debian and Ubuntu it is `libimage
 | `darkroom open`, `darkroom show` | Open photos, or show their details |
 | `darkroom edit` | Change details of filed photos |
 | `darkroom tags`, `darkroom people`, `darkroom albums` | See and manage your words |
+| `darkroom people set` | Say how someone is related to you |
 | `darkroom undo` | Reverse the latest change |
 | `darkroom reindex` | Rebuild the search index |
 | `darkroom view`, `darkroom parse` | Open any image, or explain any filename |

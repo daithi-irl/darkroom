@@ -130,8 +130,9 @@ func TestLibraryWithoutItsHiddenFolder(t *testing.T) {
 		"--tag", "italy", "--tag", "new york", "--person", "june", "--album", "italy trip")
 	l.must("import", l.dir+"/inbox/b.jpg", "--date", "2024-05", "--desc", "lunch", "--tag", "food")
 
+	l.must("people", "set", "june", "sister", "family")
 
-	commands := [][]string{{"tags", "list"}, {"people", "list"}, {"albums"}, {"search"}, {"search", "pompeii"}}
+	commands := [][]string{{"search", "--relation", "family"}, {"tags", "list"}, {"people", "list"}, {"albums"}, {"search"}, {"search", "pompeii"}}
 	look := func() string {
 		var out string
 		for _, c := range commands {
@@ -157,6 +158,126 @@ func TestLibraryWithoutItsHiddenFolder(t *testing.T) {
 	l.photo("inbox/again.jpg", 1)
 	if out := l.must("import", l.dir+"/inbox", "--date", "2025"); !strings.Contains(out, "already in the library") {
 		t.Error(out)
+	}
+}
+
+func (l *lab) people() string {
+	data, _ := os.ReadFile(l.dir + "/lib/people.txt")
+	return string(data)
+}
+
+func (l *lab) write(name, text string) {
+	if err := os.WriteFile(filepath.Join(l.dir, name), []byte(text), 0o644); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func TestRelationships(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- @june.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- @mary-smith @tom.jpg", 2)
+	l.photo("lib/2020/2020 view.jpg", 3)
+	l.write("lib/people.txt", "\ufeff# My people\r\nMary Smith: Friend, best friend\r\n\n???: x\n@tom:cousin,family")
+
+	out := l.must("people", "set", "June", "sister, family")
+	if out != "june: sister, family\n" {
+		t.Errorf("set: %q", out)
+	}
+	// Lines about other people stay exactly as they were typed.
+	if got := l.people(); got != "\ufeff# My people\r\nMary Smith: Friend, best friend\r\n\n???: x\n@tom:cousin,family\njune: sister, family\n" {
+		t.Errorf("file: %q", got)
+	}
+	out = l.must("people", "list")
+	for _, want := range []string{"Ignored people.txt line 4", "1  june        sister, family\n", "1  mary-smith  friend, best-friend\n", "1  tom         cousin, family\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list lacks %q:\n%s", want, out)
+		}
+	}
+	for _, tc := range []struct{ args, want string }{
+		{"--relation family", "beach lunch"},
+		{"--relation Sister", "beach"},
+		{"--relation friend --relation cousin", "lunch"}, // both must be in the photo
+		{"--relation sister --relation cousin", ""},
+		{"--relation family --person tom", "lunch"},
+	} {
+		out := l.must(append([]string{"search"}, strings.Fields(tc.args)...)...)
+		var got []string
+		for _, w := range []string{"beach", "lunch", "view"} {
+			if strings.Contains(out, w) {
+				got = append(got, w)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s found %v, want %s", tc.args, got, tc.want)
+		}
+	}
+	if _, err := l.run("search", "--relation", "boss"); err == nil || !strings.Contains(err.Error(), "best-friend, cousin") {
+		t.Errorf("unknown relationship: %v", err)
+	}
+	if out := l.must("people", "set", "jnue", "sister"); !strings.Contains(out, "not on any photo") {
+		t.Errorf("typing mistake: %q", out)
+	}
+	for _, args := range [][]string{{"people", "set", "june"}, {"people", "set", "june", "x", "--clear"}, {"tags", "set", "june", "x"}} {
+		if _, err := l.run(args...); err == nil {
+			t.Errorf("%v was accepted", args)
+		}
+	}
+	l.must("people", "set", "june", "--clear")
+	if strings.Contains(l.people(), "june") {
+		t.Errorf("not cleared: %q", l.people())
+	}
+}
+
+func TestRelationshipsFollowPeople(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- @june.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- @jun.jpg", 2)
+	start := "june: sister, family\n# note\njun: family, funny\n"
+	l.write("lib/people.txt", start)
+	names := l.library()
+	for _, tc := range []struct{ args, want string }{
+		{"rename june june-smith", "june-smith: sister, family\n# note\njun: family, funny\n"},
+		{"merge jun june", "june: sister, family, funny\n# note\n"},
+		{"remove jun", "june: sister, family\n# note\n"},
+	} {
+		l.must(append([]string{"people"}, append(strings.Fields(tc.args), "-y")...)...)
+		if got := l.people(); got != tc.want {
+			t.Errorf("%s: %q", tc.args, got)
+		}
+		l.must("undo", "-y") // the photos and the file, in one step
+		if l.people() != start || l.library() != names {
+			t.Errorf("undoing %s: %q, %s", tc.args, l.people(), l.library())
+		}
+	}
+
+	// Someone on no photo can be renamed too.
+	l.must("people", "set", "bob", "uncle")
+	l.must("people", "rename", "bob", "rob", "-y")
+	if !strings.Contains(l.people(), "\nrob: uncle\n") {
+		t.Errorf("rename without photos: %q", l.people())
+	}
+	if out := l.must("undo", "--list"); strings.Count(out, "changed relationships") != 2 {
+		t.Error(out)
+	}
+	l.must("undo", "-y")
+	l.must("undo", "-y")
+
+	// Undo never throws away what was typed since, but does the rest.
+	l.must("people", "rename", "june", "june-smith", "-y")
+	l.write("lib/people.txt", "june-smith: twin\n")
+	if _, err := l.run("undo", "-y"); err == nil || !strings.Contains(err.Error(), "left alone") {
+		t.Errorf("undo over an edit: %v", err)
+	}
+	if l.people() != "june-smith: twin\n" || l.library() != names {
+		t.Errorf("after undo: %q, %s", l.people(), l.library())
+	}
+
+	// Undoing the change that made the file takes it away.
+	os.Remove(l.dir + "/lib/people.txt")
+	l.must("people", "set", "june", "sister")
+	l.must("undo", "-y")
+	if _, err := os.Stat(l.dir + "/lib/people.txt"); !os.IsNotExist(err) {
+		t.Errorf("people.txt: %v", err)
 	}
 }
 
