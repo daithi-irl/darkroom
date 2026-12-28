@@ -119,3 +119,43 @@ func TestLibraryBehindSymlink(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Everything about a photo must come back from the photos and folders alone,
+// so that a library copied without its hidden folder loses nothing.
+func TestLibraryWithoutItsHiddenFolder(t *testing.T) {
+	l := newLab(t)
+	l.photo("inbox/a.jpg", 1)
+	l.photo("inbox/b.jpg", 2)
+	l.must("import", l.dir+"/inbox/a.jpg", "--date", "2025-12-12", "--desc", "pompeii graffiti",
+		"--tag", "italy", "--tag", "new york", "--person", "june", "--album", "italy trip")
+	l.must("import", l.dir+"/inbox/b.jpg", "--date", "2024-05", "--desc", "lunch", "--tag", "food")
+
+
+	commands := [][]string{{"tags", "list"}, {"people", "list"}, {"albums"}, {"search"}, {"search", "pompeii"}}
+	look := func() string {
+		var out string
+		for _, c := range commands {
+			out += l.must(c...)
+		}
+		return out
+	}
+	before := look()
+	for _, want := range []string{"new-york", "june", "2025-12 italy-trip", "lunch"} {
+		if !strings.Contains(before, want) {
+			t.Fatalf("%q is missing before the test starts:\n%s", want, before)
+		}
+	}
+
+	if err := os.Rename(l.dir+"/lib/.photo", l.dir+"/lost"); err != nil {
+		t.Fatal(err)
+	}
+	if after := look(); after != before {
+		t.Errorf("before:\n%s\nafter:\n%s", before, after)
+	}
+
+	// Photos already filed are still recognised.
+	l.photo("inbox/again.jpg", 1)
+	if out := l.must("import", l.dir+"/inbox", "--date", "2025"); !strings.Contains(out, "already in the library") {
+		t.Error(out)
+	}
+}

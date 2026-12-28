@@ -13,6 +13,7 @@
 - [Managing tags, people and albums](#managing-tags-people-and-albums)
 - [Importing without the review screen](#importing-without-the-review-screen)
 - [How your files are kept safe](#how-your-files-are-kept-safe)
+- [Moving to a new computer](#moving-to-a-new-computer)
 - [Dates](#dates)
 - [Limits](#limits)
 - [Troubleshooting](#troubleshooting)
@@ -258,9 +259,24 @@ darkroom import ~/Pictures/inbox/pompeii --desc "pompeii graffiti" --tag italy -
 - **Exact duplicates** anywhere in the inbox, or already in the library, are set aside. Resized or re-saved versions are different files, so they are kept.
 - **Live Photos and RAW+JPEG pairs** stay together under one name.
 
-The library has a hidden `.photo` folder with the history (`journal.jsonl`, needed for undo), your added tags and people, and the search index. Your photos do not need it, but keep it if you want undo to work.
-
 **This is not a backup.** Keep a second copy of your library somewhere else.
+
+## Moving to a new computer
+
+Copy the whole library folder, install the tool and set `PHOTO_LIBRARY` to the new location. There is nothing to export.
+
+Descriptions, dates, tags and people are in the filenames, and albums are the folder names. **Keep the year and album folders**: if you put every photo in one folder, you lose the albums.
+
+The library also has a hidden `.photo` folder. If it is lost or not copied, the tool makes a new one:
+
+| In `.photo` | If it is lost |
+|---|---|
+| Search index | Rebuilt from your photos by the next search. The first search is slower |
+| Tags and people in use | Nothing is lost. They are read from the filenames |
+| Tags and people you added but never used | Lost. Add them again |
+| History (`journal.jsonl`) | Lost. You cannot undo earlier changes or look up original filenames |
+
+Copying the library folder itself includes `.photo`. Selecting the folders inside it in Finder does not, because Finder hides it. Undo also needs your inbox and trash folders in their old locations, so run any undo before you move.
 
 ## Dates
 
