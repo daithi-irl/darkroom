@@ -25,6 +25,19 @@ const maxOpen = 40
 
 func lastSearch(root string) string { return filepath.Join(root, library.StateDir, "last-search.json") }
 
+// saveResults remembers what "open 3" and "edit all" refer to.
+func saveResults(root string, paths []string) error {
+	data, err := json.Marshal(paths)
+	if err != nil {
+		return err
+	}
+	p := lastSearch(root)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, data, 0o600)
+}
+
 func searchCommand(getenv func(string) string) *cli.Command {
 	var q index.Query
 	var from, to, kind, near string
@@ -41,6 +54,11 @@ func searchCommand(getenv func(string) string) *cli.Command {
 				return err
 			}
 			lib := c.Dir(config.LibraryVar)
+			// Until this search works there are no results, so that "edit all"
+			// after a failed one cannot change what an earlier one found.
+			if err := saveResults(lib, []string{}); err != nil {
+				return err
+			}
 			q.Text = strings.Join(args, " ")
 			for _, d := range []struct {
 				flag, s string
@@ -82,6 +100,12 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			if err != nil {
 				return err
 			}
+			var notes []string
+			if total == 0 {
+				if notes, err = explainNoMatches(lib, q.People, relations); err != nil {
+					return err
+				}
+			}
 			out := cmd.OutOrStdout()
 			paths := []string{}
 			for i, h := range hits {
@@ -91,6 +115,9 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			switch {
 			case total == 0:
 				fmt.Fprintln(out, "No matches.")
+				for _, n := range notes {
+					fmt.Fprintln(out, n)
+				}
 			case total > len(hits):
 				fmt.Fprintf(out, "\nShowing %d of %d; use --limit to see more. Open with: darkroom open <number>\n", len(hits), total)
 			default:
@@ -99,11 +126,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			if n := len(x.Foreign); n > 0 {
 				fmt.Fprintf(out, "%s in the library not searched: the name is not in the photo format.\n", count(n, "file"))
 			}
-			data, err := json.Marshal(paths)
-			if err != nil {
-				return err
-			}
-			return os.WriteFile(lastSearch(lib), data, 0o600)
+			return saveResults(lib, paths)
 		},
 	}
 	f := cmd.Flags()
@@ -138,11 +161,14 @@ func related(out io.Writer, lib string, relations []string) ([][]string, error) 
 		}
 		people := r.Who(w)
 		if len(people) == 0 {
-			known := "none are set yet; see darkroom people set --help"
-			if all := r.All(); len(all) > 0 {
-				known = "you have: " + strings.Join(all, ", ")
+			all := r.All()
+			if len(all) == 0 {
+				return nil, errors.New("no relationships are set yet; see darkroom people set --help")
 			}
-			return nil, fmt.Errorf("nobody has the relationship %s (%s)", w, known)
+			if c := closest(w, all); len(c) > 0 {
+				return nil, fmt.Errorf("nobody has the relationship %s. Did you mean: %s?", w, strings.Join(c, ", "))
+			}
+			return nil, fmt.Errorf("nobody has the relationship %s (you have: %s)", w, strings.Join(all, ", "))
 		}
 		who = append(who, people)
 	}

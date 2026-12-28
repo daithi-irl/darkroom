@@ -335,3 +335,56 @@ func TestRelationshipWhenAddingPeople(t *testing.T) {
 		t.Errorf("after undoing both: %q, %s", got, l.library())
 	}
 }
+
+func TestSearchForUnknownPeople(t *testing.T) {
+	l := newLab(t)
+	if out := l.must("search", "beach"); out != "No matches.\n" { // nothing filed yet
+		t.Errorf("empty library: %q", out)
+	}
+	if _, err := l.run("search", "--relation", "family"); err == nil || !strings.Contains(err.Error(), "no relationships are set") {
+		t.Errorf("no people.txt: %v", err)
+	}
+	l.photo("lib/2020/2020 beach -- sea @june-smith.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- @mary.jpg", 2)
+	l.write("lib/people.txt", "june-smith: sister\ntom: cousin\n")
+
+	for _, tc := range []struct{ args, want string }{
+		{"--person june", "no person called june. Did you mean: june-smith?"},
+		{"--person mray", "Did you mean: mary?"},
+		{"--person zebedee", "no person called zebedee; darkroom people list"},
+		{"--person mary --person zebedee", "no person called zebedee"},
+		{"--relation siter", "Did you mean: sister?"},
+		{"--relation boss", "you have: cousin, sister"},
+	} {
+		l.must("search", "beach")
+		_, err := l.run(append([]string{"search"}, strings.Fields(tc.args)...)...)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", tc.args, err)
+		}
+		// The failed search must not leave the earlier results in use.
+		if _, err := l.run("edit", "all", "--tag", "oops", "-y"); err == nil || !strings.Contains(err.Error(), "found nothing") {
+			t.Errorf("edit all after %s: %v", tc.args, err)
+		}
+	}
+	for _, tc := range []struct{ args, want string }{
+		{"--person mary", "lunch"}, // on a photo, though not in people.txt
+		{"--person tom", "No matches.\ntom is not on any photo yet.\n"},
+		{"--relation cousin", "No matches.\nNobody with the relationship cousin is on any photo yet (tom).\n"},
+		{"--relation sister --person mary", "No matches.\n"}, // both on photos, never together
+	} {
+		if out := l.must(append([]string{"search"}, strings.Fields(tc.args)...)...); !strings.Contains(out, tc.want) || strings.Contains(out, "yet") != strings.Contains(tc.want, "yet") {
+			t.Errorf("%s: %q", tc.args, out)
+		}
+	}
+}
+
+func TestDistance(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{{"", "", 0}, {"", "abc", 3}, {"june", "june", 0}, {"june", "jane", 1}, {"siter", "sister", 1}, {"mray", "mary", 2}, {"zoé", "zoe", 1}, {"kitten", "sitting", 3}} {
+		if got := distance(tc.a, tc.b); got != tc.want || distance(tc.b, tc.a) != got {
+			t.Errorf("distance(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

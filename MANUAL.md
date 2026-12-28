@@ -263,6 +263,8 @@ darkroom search --relation family
 
 To find photos showing both a friend and a cousin, use `--relation friend --relation cousin`.
 
+If you search for a person or relationship the tool does not know, it says so and suggests close matches, such as `june-smith` for `june`. People on your photos can always be found, even if they are not in `people.txt`.
+
 They are kept in `people.txt` at the top of your library. You can edit it in any text editor; lines starting with `#` are notes:
 
 ```

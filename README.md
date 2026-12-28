@@ -29,7 +29,7 @@ On a Mac, these also drive the real apps:
 
 | Folder | Purpose |
 |---|---|
-| `main.go`, `importing.go`, `organising.go`, `searching.go` | Commands |
+| `main.go`, `importing.go`, `organising.go`, `searching.go`, `unknown.go` | Commands |
 | `internal/config` | Settings from environment variables |
 | `internal/filename` | The filename format |
 | `internal/media` | Finds files; reads dates and locations with ExifTool |
