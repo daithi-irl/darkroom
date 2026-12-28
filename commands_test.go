@@ -295,3 +295,43 @@ func TestRenameAgainAfterUndo(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+func TestRelationshipWhenAddingPeople(t *testing.T) {
+	l := newLab(t)
+	if out := l.must("people", "add", "June", "tom", "--relation", "family", "--relation", "best friend"); out != "Added: june (family, best-friend)\nAdded: tom (family, best-friend)\n" {
+		t.Errorf("add: %q", out)
+	}
+	if out := l.must("people", "add", "june: sister", "bob"); out != "Added: june (family, best-friend, sister)\nAdded: bob\n" {
+		t.Errorf("add more: %q", out)
+	}
+	if out := l.must("people", "list"); strings.Count(out, "\n") != 3 || !strings.Contains(out, "0  bob\n") {
+		t.Error(out)
+	}
+	l.must("undo", "-y")
+	if got := l.people(); got != "june: family, best-friend\ntom: family, best-friend\n" {
+		t.Errorf("after undo: %q", got)
+	}
+	if _, err := l.run("tags", "add", "x", "--relation", "y"); err == nil {
+		t.Error("tags cannot have relationships")
+	}
+
+	l.photo("inbox/a.jpg", 1)
+	args := []string{"import", l.dir + "/inbox", "--date", "2020", "--desc", "beach", "--person", "mary smith: friend"}
+	l.must(append(args, "--dry-run")...)
+	if strings.Contains(l.people(), "mary") {
+		t.Error("a dry run changed people.txt")
+	}
+	l.must(args...)
+	l.must("edit", l.dir+"/lib/2020/2020 beach -- @mary-smith.jpg", "--person", "june: twin", "-y")
+	if got := l.library(); got != "2020 beach -- @june @mary-smith.jpg | people.txt" {
+		t.Error(got)
+	}
+	if got := l.people(); got != "june: family, best-friend, twin\ntom: family, best-friend\nmary-smith: friend\n" {
+		t.Errorf("after import and edit: %q", got)
+	}
+	l.must("undo", "-y")
+	l.must("undo", "-y")
+	if got := l.people(); strings.Contains(got, "mary") || strings.Contains(got, "twin") || l.library() != "people.txt" {
+		t.Errorf("after undoing both: %q, %s", got, l.library())
+	}
+}

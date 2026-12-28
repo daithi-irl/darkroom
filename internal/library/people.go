@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -127,6 +128,28 @@ func CleanRelations(s string) ([]string, error) {
 	return out, nil
 }
 
+// SplitPeople separates people typed with relationships, such as
+// "june: sister family", from their relationships.
+func SplitPeople(typed []string) (people []string, r Relations, err error) {
+	r = Relations{}
+	for _, s := range typed {
+		name, rest, _ := strings.Cut(s, ":")
+		person, err := filename.CleanWord("person", name)
+		if err != nil {
+			return nil, nil, err
+		}
+		people = append(people, person)
+		rels, err := CleanRelations(strings.Join(strings.Fields(rest), ","))
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(rels) > 0 {
+			r[person] = union(r[person], rels)
+		}
+	}
+	return people, r, nil
+}
+
 // union adds the words that are new, keeping the order the user chose.
 func union(a, b []string) []string {
 	for _, w := range b {
@@ -143,6 +166,24 @@ type PeopleEdit func(text string) string
 // SetRelations replaces what is said about a person.
 func SetRelations(person string, rels []string) PeopleEdit {
 	return func(text string) string { return rewrite(text, person, "", rels) }
+}
+
+// AddRelations adds to what is said about each person. It is nil if there is
+// nothing to add.
+func AddRelations(add Relations) PeopleEdit {
+	if len(add) == 0 {
+		return nil
+	}
+	return func(text string) string {
+		have, _ := parsePeople(text)
+		for _, person := range slices.Sorted(maps.Keys(add)) {
+			// Leave the line as it was typed if it says all this already.
+			if all := union(slices.Clone(have[person]), add[person]); len(all) > len(have[person]) {
+				text = rewrite(text, person, "", all)
+			}
+		}
+		return text
+	}
 }
 
 // MovePerson gives a person's relationships to another, as well as any that

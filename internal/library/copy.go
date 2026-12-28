@@ -22,6 +22,7 @@ type Importer struct {
 	Report                func(Entry) // called after each unit is done
 	Stop                  func() bool // checked between units; may be nil
 	Batch                 string      // set by Run; identifies the work for Undo
+	People                PeopleEdit  // made by Run once something is filed; may be nil
 
 	*session
 	// tamper lets tests damage a copy before it is checked.
@@ -61,6 +62,11 @@ func (im *Importer) Run(plan []Entry) (done int, err error) {
 		done++
 		if im.Report != nil {
 			im.Report(e)
+		}
+		if done == 1 && im.People != nil {
+			if err := im.editPeople(im.Library, im.People); err != nil {
+				return done, err
+			}
 		}
 	}
 	return done, nil

@@ -113,9 +113,9 @@ func (m *model) draw(rows int) string {
 		}
 		var fresh []string
 		if i == fTags {
-			fresh = words(m.o.Vocabulary.Tags).unknown("tag", j.f[i])
+			fresh = words(m.o.Vocabulary.Tags).unknown("tag", list(j.f[i]))
 		} else if i == fPeople {
-			fresh = words(m.o.Vocabulary.People).unknown("person", j.f[i])
+			fresh = words(m.o.Vocabulary.People).unknown("person", peopleIn(j.f[i]))
 		}
 		if len(fresh) > 0 && !(m.edit && m.focus == i) {
 			v += newS.Render("   new: " + strings.Join(fresh, ", "))
@@ -151,8 +151,10 @@ func (m *model) draw(rows int) string {
 	case m.busy != "":
 	case m.edit:
 		m.footer(line, "enter", "next field", "tab", "complete", "esc", "finish typing")
-		if m.focus == fTags || m.focus == fPeople {
+		if m.focus == fTags {
 			line(dim.Render("Separate with commas."))
+		} else if m.focus == fPeople {
+			line(dim.Render("Separate with commas. Add a relationship after a colon, like june: sister family"))
 		} else if m.focus == fDate {
 			line(dim.Render("1998, 1998-07, 1998-07-04 or 1998-07-04_143205; or +1h, -30m, +365d to correct the camera clock."))
 		}

@@ -242,19 +242,65 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			return nil
 		},
 	}
+	var relations []string
 	add := &cli.Command{
 		Use: "add <" + one + ">...", Short: "Add to the suggestions before using it", Args: cli.MinimumNArgs(1),
 		RunE: func(cmd *cli.Command, args []string) error {
+			var related library.Relations
+			if k == library.People {
+				var err error
+				if args, related, err = library.SplitPeople(args); err != nil {
+					return err
+				}
+				all, err := library.CleanRelations(strings.Join(relations, ","))
+				if err != nil {
+					return err
+				}
+				if len(relations) > 0 && len(all) == 0 {
+					return errors.New("--relation is empty")
+				}
+				for _, p := range args {
+					if len(all) > 0 {
+						related[p] = append(related[p], all...)
+					}
+				}
+			}
 			lib, _, w, err := setup(args)
 			if err != nil {
 				return err
 			}
-			if err := library.EditWords(lib, k, w, nil); err != nil {
+			// Someone with a relationship is suggested because of that.
+			plain := slices.DeleteFunc(slices.Clone(w), func(s string) bool { return len(related[s]) > 0 })
+			if len(plain) > 0 {
+				if err := library.EditWords(lib, k, plain, nil); err != nil {
+					return err
+				}
+			}
+			out := cmd.OutOrStdout()
+			if len(related) == 0 {
+				fmt.Fprintln(out, "Added:", strings.Join(w, ", "))
+				return nil
+			}
+			if err := library.EditPeople(lib, library.AddRelations(related)); err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Added:", strings.Join(w, ", "))
+			now, _, err := library.LoadRelations(lib)
+			if err != nil {
+				return err
+			}
+			for _, p := range w {
+				if len(now[p]) > 0 {
+					fmt.Fprintf(out, "Added: %s (%s)\n", p, strings.Join(now[p], ", "))
+				} else {
+					fmt.Fprintln(out, "Added:", p)
+				}
+			}
 			return nil
 		},
+	}
+	if k == library.People {
+		add.Example = "  darkroom people add june --relation sister --relation family"
+		add.Flags().StringArrayVar(&relations, "relation", "how they are related to you, such as sister (repeat for more)")
 	}
 	replace := func(merge bool) func(*cli.Command, []string) error {
 		return func(cmd *cli.Command, args []string) error {
@@ -434,6 +480,10 @@ func editCommand(getenv func(string) string) *cli.Command {
 					return fmt.Errorf("%s: %w", filepath.Base(f), err)
 				}
 			}
+			person, relations, err := library.SplitPeople(person)
+			if err != nil {
+				return err
+			}
 			for kind, list := range map[string][]string{"tag": untag, "person": unperson} {
 				for i := range list {
 					if list[i], err = filename.CleanWord(kind, list[i]); err != nil {
@@ -447,7 +497,7 @@ func editCommand(getenv func(string) string) *cli.Command {
 				}
 				n.Tags = append(slices.DeleteFunc(n.Tags, func(t string) bool { return slices.Contains(untag, t) }), tag...)
 				n.People = append(slices.DeleteFunc(n.People, func(p string) bool { return slices.Contains(unperson, p) }), person...)
-			}, nil)
+			}, library.AddRelations(relations))
 			return err
 		},
 	}
@@ -455,7 +505,7 @@ func editCommand(getenv func(string) string) *cli.Command {
 	f.StringVar(&desc, "desc", "", "new description")
 	f.StringArrayVar(&tag, "tag", "tag to add (repeat for more)")
 	f.StringArrayVar(&untag, "untag", "tag to remove")
-	f.StringArrayVar(&person, "person", "person to add")
+	f.StringArrayVar(&person, "person", `person to add, such as june or "june: sister family"`)
 	f.StringArrayVar(&unperson, "unperson", "person to remove")
 	f.BoolVarP(&yes, "yes", "y", false, "do not ask first")
 	return cmd

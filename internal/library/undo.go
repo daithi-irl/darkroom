@@ -35,7 +35,7 @@ func (e *LostError) Error() string {
 // Undo reverses the latest batch. Originals go back to the inbox and library
 // copies move to the trash folder; nothing is deleted. If it is interrupted,
 // running it again carries on. want, if set, must be the latest batch's ID.
-// The error is a LostError or ErrPeopleEdited if all that could be undone was.
+// The error is a LostError, ErrPeopleEdited or both if all that could be undone was.
 func Undo(library, trash, want string) (Batch, error) {
 	s, err := openSession(library)
 	if err != nil {
@@ -82,7 +82,7 @@ func Undo(library, trash, want string) (Batch, error) {
 		return b, err
 	}
 	if len(lost) > 0 {
-		return b, &LostError{lost}
+		return b, errors.Join(&LostError{lost}, edited)
 	}
 	return b, edited
 }

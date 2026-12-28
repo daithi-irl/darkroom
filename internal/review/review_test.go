@@ -298,3 +298,51 @@ func TestFailureWhileQuittingIsKept(t *testing.T) {
 		t.Error("the error was dropped")
 	}
 }
+
+func TestRelationshipWhileReviewing(t *testing.T) {
+	r := start(t)
+	people := func() string {
+		data, _ := os.ReadFile(r.root + "/lib/people.txt")
+		return string(data)
+	}
+	r.keys("e", "beach", "enter", "enter", "June: sister family, tom")
+	r.shows("like june: sister family") // the hint
+	r.keys("esc")
+	r.shows("new: june, tom")
+	r.shows("beach -- @june @tom.jpg")
+	if people() != "" {
+		t.Error("written before saving")
+	}
+	r.keys("enter")
+	dir := "lib/2025/2025-12/"
+	filed := []string{dir + "2025-12-12_100000 beach -- @june @tom.jpg", dir + "2025-12-12_110000 beach -- @june @tom.jpg"}
+	r.want("lib", append(slices.Clone(filed), "lib/people.txt")...)
+	if people() != "june: sister, family\n" {
+		t.Errorf("people.txt: %q", people())
+	}
+
+	// June is known now, and later details add to the earlier ones.
+	r.keys("e", "x", "enter", "enter", "ju", "tab")
+	r.shows("june, ")
+	r.keys("june: funny", "esc", "enter")
+	if people() != "june: sister, family, funny\n" {
+		t.Errorf("added: %q", people())
+	}
+	r.keys("u")
+	if people() != "june: sister, family\n" {
+		t.Errorf("first undo: %q", people())
+	}
+
+	// Photos come back even if the file was edited, which is left alone.
+	os.WriteFile(r.root+"/lib/people.txt", []byte("june: twin\n"), 0o644)
+	r.keys("u")
+	r.want("lib", "lib/people.txt")
+	r.shows("left alone")
+	r.shows("Event 1 of 3")
+	r.shows("June: sister family, tom")
+	r.keys("enter")
+	r.want("lib", append(filed, "lib/people.txt")...)
+	if people() != "june: twin, sister, family\n" {
+		t.Errorf("saved again: %q", people())
+	}
+}

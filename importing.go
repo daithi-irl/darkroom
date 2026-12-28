@@ -152,6 +152,11 @@ func importCommand(getenv func(string) string) *cli.Command {
 			if d.Shift, err = library.ParseShift(shift); err != nil {
 				return err
 			}
+			people, relations, err := library.SplitPeople(d.People)
+			if err != nil {
+				return err
+			}
+			d.People = people
 			r, err := scanInbox(c, args)
 			if err != nil {
 				return err
@@ -171,6 +176,7 @@ func importCommand(getenv func(string) string) *cli.Command {
 			}
 			im := library.Importer{
 				Inbox: c.Dir(config.InboxVar), Trash: c.Dir(config.TrashVar), Library: c.Dir(config.LibraryVar), Report: show,
+				People: library.AddRelations(relations),
 			}
 			done, err := im.Run(plan)
 			fmt.Fprintf(out, "%d of %d done. Originals are in %s\n", done, len(plan), c.Dir(config.TrashVar))
@@ -180,7 +186,7 @@ func importCommand(getenv func(string) string) *cli.Command {
 	f := cmd.Flags()
 	f.StringVar(&d.Description, "desc", "", "description")
 	f.StringArrayVar(&d.Tags, "tag", "tag (repeat for more)")
-	f.StringArrayVar(&d.People, "person", "person (repeat for more)")
+	f.StringArrayVar(&d.People, "person", `person, such as june or "june: sister family" (repeat for more)`)
 	f.StringVar(&d.Album, "album", "", `album folder, such as italy-trip or "2025-12 italy-trip"`)
 	f.StringVar(&date, "date", "", "date to use instead of the detected one")
 	f.StringVar(&shift, "shift", "", "correct a wrong camera clock, such as 1h, -30m or 365d")

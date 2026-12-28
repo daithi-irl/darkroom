@@ -96,7 +96,7 @@ A quick way through:
 
 1. Press `e` and type a description, then Enter.
 2. Type tags separated by commas, such as `italy, new york`. Press Tab to complete one you have used before. Press Enter to move on.
-3. Do the same for people and the album, or press Esc when you have finished typing.
+3. Do the same for people and the album. To say how someone is related to you, add it after a colon, such as `june: sister family, tom`. Then press Enter, or press Esc when you have finished typing.
 4. Check the new name shown at the bottom, then press Enter to save.
 
 ### Keys
@@ -237,11 +237,25 @@ These commands rename files, so they show examples and ask first. `darkroom undo
 
 ### How people are related to you
 
+While reviewing photos, type it after the person's name. Put spaces between relationships and commas between people:
+
+```
+june: sister family, tom: cousin
+```
+
+It is saved with the photos, and you only need to say it once. `--person "june: sister family"` does the same for `darkroom import` and `darkroom edit`. To add someone before they are on any photo:
+
+```bash
+darkroom people add june --relation sister --relation family
+```
+
+These add to what is already there. To replace it instead:
+
 ```bash
 darkroom people set june sister family
 ```
 
-This replaces anything set for June before. `darkroom people list` shows the relationships, and `darkroom people set june --clear` removes them. Then you can search by relationship:
+`darkroom people list` shows the relationships, and `darkroom people set june --clear` removes them. Then you can search by relationship:
 
 ```bash
 darkroom search --relation family

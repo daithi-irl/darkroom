@@ -146,7 +146,7 @@ func (m *model) refresh() {
 	if j == nil {
 		return
 	}
-	d, err := j.f.details(true)
+	d, _, err := j.f.details(true)
 	if err == nil {
 		var plan []library.Entry
 		if plan, err = library.Plan(m.o.Library, j.units[:1], d); err == nil {
@@ -403,7 +403,7 @@ func (m *model) suggestions() []string {
 	var others []string
 	if m.focus != fAlbum {
 		if i := strings.LastIndex(v, ","); i >= 0 {
-			others, v = list(v[:i]), v[i+1:]
+			others, v = peopleIn(v[:i]), v[i+1:] // tags have no colons
 		}
 	}
 	if _, whole := m.source()[strings.TrimSpace(v)]; whole {
@@ -483,7 +483,7 @@ func (m *model) save(again bool) tea.Cmd {
 		m.warn(errors.New("These dates are only guesses. Press a to accept them, or d to type a date."))
 		return nil
 	}
-	d, err := j.f.details(j.accept)
+	d, relations, err := j.f.details(j.accept)
 	if err != nil {
 		m.warn(err)
 		return nil
@@ -498,7 +498,10 @@ func (m *model) save(again bool) tea.Cmd {
 		m.say("No description or tags. Press enter again to file with just the date.")
 		return nil
 	}
-	return m.change(j, false, func(im *library.Importer) (int, error) { return im.Run(plan) })
+	return m.change(j, false, func(im *library.Importer) (int, error) {
+		im.People = library.AddRelations(relations)
+		return im.Run(plan)
+	})
 }
 
 func (m *model) reject() tea.Cmd {
@@ -564,11 +567,11 @@ func (m *model) finished(r savedMsg) tea.Cmd {
 // learn adds the words just used to the suggestions.
 func (m *model) learn(f fields) {
 	for _, x := range []struct {
-		kind string
-		s    string
-		to   map[string]int
-	}{{"tag", f[fTags], m.o.Vocabulary.Tags}, {"person", f[fPeople], m.o.Vocabulary.People}} {
-		for _, raw := range list(x.s) {
+		kind  string
+		typed []string
+		to    map[string]int
+	}{{"tag", list(f[fTags]), m.o.Vocabulary.Tags}, {"person", peopleIn(f[fPeople]), m.o.Vocabulary.People}} {
+		for _, raw := range x.typed {
 			if w, err := filename.CleanWord(x.kind, raw); err == nil {
 				x.to[w]++
 			}
@@ -603,7 +606,7 @@ func (m *model) undone(r undoneMsg) tea.Cmd {
 		return tea.Quit
 	}
 	var lost *library.LostError
-	if r.err != nil && !errors.As(r.err, &lost) {
+	if r.err != nil && !errors.As(r.err, &lost) && !errors.Is(r.err, library.ErrPeopleEdited) {
 		m.warn(r.err)
 		return nil
 	}
@@ -636,8 +639,8 @@ func (m *model) undone(r undoneMsg) tea.Cmd {
 	m.cur = slices.Index(m.jobs, j)
 	m.load()
 	m.say("Undone: %s back in the inbox.", count(len(r.s.units), "item"))
-	if lost != nil {
-		m.warn(lost)
+	if r.err != nil {
+		m.warn(r.err)
 	}
 	return m.open()
 }

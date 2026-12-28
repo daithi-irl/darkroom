@@ -35,26 +35,40 @@ func list(s string) []string {
 	return out
 }
 
-func (f fields) details(accept bool) (library.Details, error) {
+// peopleIn is list for the people field, without any relationships.
+func peopleIn(s string) []string {
+	out := list(s)
+	for i := range out {
+		name, _, _ := strings.Cut(out[i], ":")
+		out[i] = strings.TrimSpace(name)
+	}
+	return out
+}
+
+func (f fields) details(accept bool) (library.Details, library.Relations, error) {
+	people, relations, err := library.SplitPeople(list(f[fPeople]))
+	if err != nil {
+		return library.Details{}, nil, err
+	}
 	d := library.Details{
-		Description: f[fDesc], Tags: list(f[fTags]), People: list(f[fPeople]), Album: f[fAlbum], AcceptDates: accept,
+		Description: f[fDesc], Tags: list(f[fTags]), People: people, Album: f[fAlbum], AcceptDates: accept,
 	}
 	switch s := strings.TrimSpace(f[fDate]); {
 	case s == "":
 	case s[0] == '+' || s[0] == '-':
 		shift, err := library.ParseShift(s)
 		if err != nil {
-			return d, err
+			return d, nil, err
 		}
 		d.Shift = shift
 	default:
 		date, err := filename.ParseDate(strings.Replace(s, " ", "_", 1))
 		if err != nil {
-			return d, fmt.Errorf("date: use 1998, 1998-07, 1998-07-04 or 1998-07-04_143205, or +1h to shift the clock")
+			return d, nil, fmt.Errorf("date: use 1998, 1998-07, 1998-07-04 or 1998-07-04_143205, or +1h to shift the clock")
 		}
 		d.Date = &date
 	}
-	return d, nil
+	return d, relations, nil
 }
 
 // words is a completion source: each known word and how often it is used.
@@ -94,9 +108,9 @@ func (w words) complete(typed string, except []string) []string {
 
 // unknown returns the words in a list that have not been used before, which
 // is often a typing mistake.
-func (w words) unknown(kind, s string) []string {
+func (w words) unknown(kind string, typed []string) []string {
 	var out []string
-	for _, raw := range list(s) {
+	for _, raw := range typed {
 		c, err := filename.CleanWord(kind, raw)
 		if _, ok := w[c]; err == nil && !ok {
 			out = append(out, c)
