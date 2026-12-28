@@ -159,3 +159,18 @@ func TestLibraryWithoutItsHiddenFolder(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+// A name given up by undo must be free to use again.
+func TestRenameAgainAfterUndo(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- sea.jpg", 1)
+	for range 2 {
+		l.must("tags", "rename", "sea", "ocean", "-y")
+		l.must("undo", "-y")
+	}
+	l.must("tags", "add", "snow")
+	l.must("tags", "rename", "snow", "ice", "-y") // on no photo, so only on the list
+	if out := l.must("tags", "list"); out != "     0  ice\n     1  sea\n" {
+		t.Error(out)
+	}
+}

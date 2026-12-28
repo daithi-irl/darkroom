@@ -120,3 +120,18 @@ func EditWords(root string, k Kind, add, remove []string) error {
 	}
 	return os.Rename(p+".new", p)
 }
+
+// ReplaceWord renames a word in the hand-kept list, if it is there. A word on
+// photos is only taken off the list: its new name is read from the photos, and
+// on the list it would outlive an undo.
+func ReplaceWord(root string, k Kind, from, to string, onPhotos bool) error {
+	words, err := readWords(root, k)
+	if err != nil || !slices.Contains(words, from) {
+		return err
+	}
+	var add []string
+	if !onPhotos {
+		add = []string{to}
+	}
+	return EditWords(root, k, add, []string{from})
+}

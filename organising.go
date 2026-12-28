@@ -264,7 +264,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if !ok || err != nil {
 				return err
 			}
-			return library.EditWords(lib, k, []string{w[1]}, []string{w[0]})
+			return library.ReplaceWord(lib, k, w[0], w[1], have[w[0]] > 0)
 		}
 	}
 	rename := &cli.Command{Use: "rename <old> <new>", Short: "Rename on every photo", Args: cli.ExactArgs(2), RunE: replace(false)}
