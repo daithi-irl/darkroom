@@ -41,6 +41,6 @@ On a Mac, these also drive the real apps:
 | `internal/place` | Offline place names |
 | `internal/viewer` | Opens and closes photos and videos |
 
-## Credits
+## Licence
 
-Place names are a trimmed copy of `cities1000` from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The code is under the [MIT licence](LICENSE). The place names in `internal/place/places.tsv.gz` are not: they are a trimmed copy of `cities1000` from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
