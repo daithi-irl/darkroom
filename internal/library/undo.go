@@ -151,13 +151,18 @@ func (s *session) reverse(r Record, library, trash string) error {
 	default:
 		return fmt.Errorf("cannot undo %q; was this made by a newer version?", r.Op)
 	}
-	// Tidy folders this left empty. Remove refuses if anything is inside.
-	for dir := filepath.Dir(r.To); dir != library && len(dir) > len(library); dir = filepath.Dir(dir) {
+	tidy(filepath.Dir(r.To), library)
+	return nil
+}
+
+// tidy removes a folder in the library that was left empty, and then any above
+// it. Remove refuses if anything is inside.
+func tidy(dir, library string) {
+	for ; dir != library && len(dir) > len(library); dir = filepath.Dir(dir) {
 		if os.Remove(dir) != nil {
 			break
 		}
 	}
-	return nil
 }
 
 func (s *session) putBack(from, to string, taken bool) error {

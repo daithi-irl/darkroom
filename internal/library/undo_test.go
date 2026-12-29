@@ -139,7 +139,7 @@ func TestRelabel(t *testing.T) {
 			}
 		}
 	}
-	plan, err := PlanRelabel(w.root+"/lib", true, nil, merge)
+	plan, err := PlanRelabel(w.root+"/lib", true, nil, merge, nil)
 	w.must(err)
 	w.want(before...) // planning changes nothing
 	_, err = Relabel(w.root+"/lib", plan, nil)
@@ -156,7 +156,7 @@ func TestRelabel(t *testing.T) {
 	}
 
 	// Choosing one half of a Live Photo changes both.
-	plan, err = PlanRelabel(w.root+"/lib", false, []string{w.root + "/" + d + "2025-12-12_120000-2 a -- italy @jun.mov"}, func(n *filename.Name) { n.Description = "b" })
+	plan, err = PlanRelabel(w.root+"/lib", false, []string{w.root + "/" + d + "2025-12-12_120000-2 a -- italy @jun.mov"}, func(n *filename.Name) { n.Description = "b" }, nil)
 	w.must(err)
 	if len(plan) != 2 {
 		t.Errorf("plan = %v", plan)
@@ -165,7 +165,7 @@ func TestRelabel(t *testing.T) {
 	w.want(before...)
 
 	// Choosing nothing changes nothing.
-	if plan, err = PlanRelabel(w.root+"/lib", false, nil, merge); err != nil || len(plan) != 0 {
+	if plan, err = PlanRelabel(w.root+"/lib", false, nil, merge, nil); err != nil || len(plan) != 0 {
 		t.Errorf("plan = %v, %v", plan, err)
 	}
 }
@@ -184,7 +184,7 @@ func TestInterruptedRelabelKeepsPairs(t *testing.T) {
 		w.add(d+"2025-12-12_120000 a.mov", "2", "")
 		w.add(d+"2025-12-12_120000-2 a.jpg", "another photo", "")
 		before := w.files()
-		plan, err := PlanRelabel(w.root+"/lib", true, nil, tag)
+		plan, err := PlanRelabel(w.root+"/lib", true, nil, tag, nil)
 		w.must(err)
 		i := slices.IndexFunc(plan, func(r Rename) bool { return strings.HasSuffix(r.From, "a.heic") })
 		_, err = Relabel(w.root+"/lib", plan[i:i+1], nil)
@@ -192,7 +192,7 @@ func TestInterruptedRelabelKeepsPairs(t *testing.T) {
 		if !logged { // stopped after logging the rename but before doing it
 			w.must(os.Rename(plan[i].To, plan[i].From))
 		}
-		plan, err = PlanRelabel(w.root+"/lib", true, nil, tag)
+		plan, err = PlanRelabel(w.root+"/lib", true, nil, tag, nil)
 		w.must(err)
 		_, err = Relabel(w.root+"/lib", plan, nil)
 		w.must(err)

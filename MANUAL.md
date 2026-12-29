@@ -218,7 +218,23 @@ It shows the latest change and asks first. Run it again to go back further, or u
 darkroom edit 3 --desc "temple of apollo" --tag ruins --untag food --person june
 ```
 
-`darkroom edit` does not change dates or albums. For those, rename or move the file in Finder, keeping to the format above. The next search picks it up.
+**Change the date.** This replaces the whole date, including any time:
+
+```bash
+darkroom edit 3 --date 1998-07
+```
+
+A photo in a month's folder moves to the folder for its new date. One in an album stays in the album. If you give several photos the same date, they are numbered in their current order.
+
+**Change the album.** This moves the photos to an album, which is created if it is new:
+
+```bash
+darkroom edit 2-5 --album italy-trip
+```
+
+To take photos out of an album, use `--album ""`. They go back to their month's folder.
+
+`darkroom undo` reverses all of these. You can also rename or move files in Finder, keeping to the format above; the next search picks it up, but undo does not know about it.
 
 ## Managing tags, people and albums
 

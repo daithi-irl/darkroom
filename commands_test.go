@@ -532,3 +532,92 @@ func TestAliasesTypedIntoTheFile(t *testing.T) {
 		t.Errorf("brackets in a name: %q", got)
 	}
 }
+
+func TestEditDateAndAlbum(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2025/2025-12/2025-12-12_100000 a -- sea.jpg", 1)
+	l.photo("lib/2025/2025-12/2025-12-12_110000 b.jpg", 2)
+	l.photo("lib/2025/2025-12/2025-12-12_110000 b.mov", 3) // a Live Photo
+	l.photo("lib/2024/2024-05 paris/2024-05-01 c.jpg", 4)
+	l.photo("lib/mine/2024-05-02 d.jpg", 5)
+	tree := func() string {
+		var out []string
+		filepath.WalkDir(l.dir+"/lib", func(p string, d fs.DirEntry, err error) error {
+			if d.Name() == ".photo" {
+				return fs.SkipDir
+			}
+			if rel, _ := filepath.Rel(l.dir+"/lib", p); rel != "." && (!d.IsDir() || d.Name() == "paris") {
+				out = append(out, rel)
+			}
+			return nil
+		})
+		return strings.Join(out, "\n")
+	}
+	start := tree()
+	for _, tc := range []struct {
+		search string
+		args   []string
+		gone   string // folder that is left empty
+		want   []string
+	}{
+		{"a", []string{"--date", "1998-07"}, "", []string{"1998/1998-07/1998-07 a -- sea.jpg"}},
+		{"b", []string{"--date", "2025-12-13"}, "", []string{"2025/2025-12/2025-12-13 b.jpg", "2025/2025-12/2025-12-13 b.mov"}},
+		{"c", []string{"--date", "2024-06"}, "", []string{"2024/2024-05 paris/2024-06 c.jpg"}}, // stays in its album
+		{"d", []string{"--date", "2023"}, "", []string{"mine/2023 d.jpg"}},                     // and in the user's own folder
+		{"b", []string{"--album", "Italy Trip"}, "", []string{"2025/2025-12 italy-trip/2025-12-12_110000 b.jpg", "2025/2025-12 italy-trip/2025-12-12_110000 b.mov"}},
+		{"c", []string{"--album", ""}, "2024/2024-05 paris", []string{"2024/2024-05/2024-05-01 c.jpg"}},
+		{"d", []string{"--album", "paris"}, "mine", []string{"2024/2024-05 paris/2024-05-02 d.jpg"}}, // the same album
+		{"a", []string{"--album", ""}, "", nil},
+		{"d", []string{"--album", ""}, "", nil}, // not in an album
+		{"a", []string{"--date", "2024-05-03", "--album", "paris", "--desc", "x", "--tag", "y"}, "", []string{"2024/2024-05 paris/2024-05-03 x -- sea y.jpg"}},
+		{"sea", []string{"--date", "2025-12-12_100000"}, "", nil},
+	} {
+		l.must("search", tc.search)
+		out := l.must(append([]string{"edit", "all", "-y"}, tc.args...)...)
+		got := tree()
+		for _, w := range tc.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s %q lacks %s:\n%s", tc.search, tc.args, w, got)
+			}
+			if !strings.Contains(out, filepath.Base(w)) {
+				t.Errorf("%s was not shown:\n%s", w, out)
+			}
+		}
+		if strings.Count(got, "\n") != strings.Count(start, "\n") {
+			t.Errorf("%s %q changed how many photos there are:\n%s", tc.search, tc.args, got)
+		}
+		if _, err := os.Stat(l.dir + "/lib/" + tc.gone); tc.gone != "" && err == nil {
+			t.Errorf("%s was left behind, empty", tc.gone)
+		}
+		if tc.want == nil {
+			if got != start || !strings.Contains(out, "No photos need to change") {
+				t.Errorf("%s %q changed something:\n%s", tc.search, tc.args, out)
+			}
+			continue
+		}
+		l.must("undo", "-y")
+		if got := tree(); got != start {
+			t.Errorf("undoing %s %q:\n%s", tc.search, tc.args, got)
+		}
+	}
+
+	// Photos given one date keep their order and never replace each other.
+	l.must("search", "--from", "2025")
+	l.must("edit", "all", "--date", "2020", "-y")
+	if got := tree(); !strings.Contains(got, "2020/2020 a -- sea.jpg") || !strings.Contains(got, "2020/2020 b.jpg") || !strings.Contains(got, "2020/2020 b.mov") {
+		t.Error(got)
+	}
+	l.must("search", "--from", "2020", "--to", "2020")
+	l.must("edit", "all", "--desc", "same", "--untag", "sea", "-y")
+	if got := tree(); !strings.Contains(got, "2020/2020 same.jpg") || !strings.Contains(got, "2020/2020-002 same.jpg") || !strings.Contains(got, "2020/2020-002 same.mov") {
+		t.Error(got)
+	}
+
+	l.must("search", "c")
+	before := tree()
+	for _, args := range [][]string{{"--date", "yesterday"}, {"--date", ""}, {"--date", "2025-02-30"}, {"--album", "???"}} {
+		if _, err := l.run(append([]string{"edit", "1", "-y"}, args...)...); err == nil || tree() != before {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}

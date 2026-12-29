@@ -174,10 +174,7 @@ func (n *namer) place(u *inbox.Unit, name filename.Name, album, filed string) (E
 	}
 
 	if dir == "" {
-		dir = filepath.Join(n.root, fmt.Sprintf("%04d", date.Year))
-		if date.Month > 0 {
-			dir = filepath.Join(dir, month(date))
-		}
+		dir = n.month(date)
 	}
 	used, err := n.names(dir)
 	if err != nil {
@@ -224,6 +221,15 @@ func (n *namer) names(dir string) (map[string]bool, error) {
 }
 
 func fold(s string) string { return strings.ToLower(norm.NFC.String(s)) }
+
+// month returns the folder for photos that are in no album.
+func (n *namer) month(d filename.Date) string {
+	dir := filepath.Join(n.root, fmt.Sprintf("%04d", d.Year))
+	if d.Month > 0 {
+		dir = filepath.Join(dir, month(d))
+	}
+	return dir
+}
 
 func month(d filename.Date) string { return fmt.Sprintf("%04d-%02d", d.Year, d.Month) }
 

@@ -2,8 +2,10 @@ package library
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -35,9 +37,11 @@ func Photos(root string) (map[string]filename.Name, []string, error) {
 }
 
 // PlanRelabel works out new names after applying change to the photos in only,
-// or with all to every photo in the library. Files sharing a name, such as a Live Photo, stay
-// together. Nothing is renamed yet.
-func PlanRelabel(root string, all bool, only []string, change func(*filename.Name)) ([]Rename, error) {
+// or with all to every photo in the library. album, if not nil, is the album to
+// put them in, or "" for none. A photo in a month's folder follows its date; one
+// in an album, or a folder of the user's own, stays there. Files sharing a name,
+// such as a Live Photo, stay together. Nothing is renamed yet.
+func PlanRelabel(root string, all bool, only []string, change func(*filename.Name), album *string) ([]Rename, error) {
 	photos, _, err := Photos(root)
 	if err != nil {
 		return nil, err
@@ -63,7 +67,8 @@ func PlanRelabel(root string, all bool, only []string, change func(*filename.Nam
 	}
 
 	n := namer{root: root, used: map[string]map[string]bool{}}
-	var plan []Rename
+	names := map[string]filename.Name{}
+	var dates []filename.Date
 	for _, k := range keys {
 		files := sets[k]
 		slices.Sort(files)
@@ -75,10 +80,33 @@ func PlanRelabel(root string, all bool, only []string, change func(*filename.Nam
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Base(files[0]), err)
 		}
-		if reflect.DeepEqual(name, old) {
+		names[k] = name
+		dates = append(dates, name.Date)
+	}
+	var to string // the album's folder
+	if album != nil {
+		if to, err = n.album(*album, dates); err != nil {
+			return nil, err
+		}
+	}
+	var plan []Rename
+	for _, k := range keys {
+		files, name := sets[k], names[k]
+		old := photos[files[0]]
+		from := filepath.Dir(files[0])
+		dir := from
+		switch {
+		case to != "":
+			dir = to
+		case album != nil && AlbumOf(files[0]) != "", name.Date != old.Date && n.isMonth(from):
+			dir = n.month(name.Date)
+		}
+		if dir != from || name.Date != old.Date {
+			name.Seq = 0 // it told apart photos with the old date, in the old folder
+		}
+		if dir == from && reflect.DeepEqual(name, old) {
 			continue
 		}
-		dir := filepath.Dir(files[0])
 		used, err := n.names(dir)
 		if err != nil {
 			return nil, err
@@ -106,6 +134,14 @@ func PlanRelabel(root string, all bool, only []string, change func(*filename.Nam
 		}
 	}
 	return plan, nil
+}
+
+var monthRE = regexp.MustCompile(`^\d{4}(/\d{4}-\d{2})?$`)
+
+// isMonth reports whether a folder is one that month returns.
+func (n *namer) isMonth(dir string) bool {
+	rel, err := filepath.Rel(n.root, dir)
+	return err == nil && monthRE.MatchString(filepath.ToSlash(rel))
 }
 
 // unfinished returns where the latest change, if it was a renaming, moved each
@@ -157,6 +193,9 @@ func Relabel(root string, plan []Rename, people PeopleEdit) (done int, err error
 		} else if there {
 			return done, fmt.Errorf("%s already exists", r.To)
 		}
+		if err := os.MkdirAll(filepath.Dir(r.To), 0o755); err != nil {
+			return done, err
+		}
 		// Logged first, so that a renaming cut short here can be finished.
 		// Undo ignores a rename that never happened.
 		if err := s.log(opRenamed, r.From, r.To, ""); err != nil {
@@ -165,6 +204,7 @@ func Relabel(root string, plan []Rename, people PeopleEdit) (done int, err error
 		if err := moveNew(r.From, r.To); err != nil {
 			return done, err
 		}
+		tidy(filepath.Dir(r.From), root)
 		done++
 	}
 	return done, nil

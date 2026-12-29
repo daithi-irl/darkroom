@@ -154,9 +154,10 @@ func confirm(cmd *cli.Command, question string) bool {
 }
 
 // relabel previews a change of names, asks, and carries it out. With all, the
-// change is for every photo in the library. people, if set, goes with it.
-func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, change func(*filename.Name), people library.PeopleEdit) (bool, error) {
-	plan, err := library.PlanRelabel(root, all, only, change)
+// change is for every photo in the library. people, if set, goes with it, and
+// album is as for PlanRelabel.
+func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, change func(*filename.Name), people library.PeopleEdit, album *string) (bool, error) {
+	plan, err := library.PlanRelabel(root, all, only, change, album)
 	if err != nil {
 		return false, err
 	}
@@ -169,7 +170,16 @@ func relabel(cmd *cli.Command, root string, all bool, only []string, yes bool, c
 		return true, nil
 	}
 	for _, r := range plan[:min(5, len(plan))] {
-		fmt.Fprintf(out, "%s\n  -> %s\n", filepath.Base(r.From), filepath.Base(r.To))
+		from, to := filepath.Base(r.From), filepath.Base(r.To)
+		if filepath.Dir(r.From) != filepath.Dir(r.To) { // show the folders too
+			if a, err := filepath.Rel(root, r.From); err == nil {
+				from = a
+			}
+			if b, err := filepath.Rel(root, r.To); err == nil {
+				to = b
+			}
+		}
+		fmt.Fprintf(out, "%s\n  -> %s\n", from, to)
 	}
 	if n := len(plan) - 5; n > 0 {
 		fmt.Fprintf(out, "... and %d more\n", n)
@@ -353,7 +363,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if !exists && merge {
 				return fmt.Errorf("no %s called %s; to rename: darkroom %s rename %s %s", one, w[1], name, w[0], w[1])
 			}
-			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], w[1]), move(w[0], w[1]))
+			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], w[1]), move(w[0], w[1]), nil)
 			if !ok || err != nil {
 				return err
 			}
@@ -375,7 +385,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if _, ok := have[w[0]]; !ok {
 				return fmt.Errorf("no %s called %s", one, w[0])
 			}
-			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], ""), move(w[0], ""))
+			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], ""), move(w[0], ""), nil)
 			if !ok || err != nil {
 				return err
 			}
@@ -573,14 +583,16 @@ func printCounts(out io.Writer, m map[string]int) {
 }
 
 func editCommand(getenv func(string) string) *cli.Command {
-	var desc string
+	var desc, date, album string
 	var tag, untag, person, unperson []string
 	var yes bool
 	cmd := &cli.Command{
 		Use:   "edit <number or file>...",
-		Short: "Change the description, tags or people of photos in the library",
-		Long:  "Change the description, tags or people of photos in the library.\nNumbers refer to the latest search results.",
-		Args:  cli.MinimumNArgs(1),
+		Short: "Change the details of photos in the library",
+		Long:  "Change the description, tags, people, date or album of photos in the library.\nNumbers refer to the latest search results.",
+		Example: "  darkroom edit 3 --desc \"temple of apollo\" --tag ruins\n  darkroom edit 2-5 --album italy-trip\n" +
+			"  darkroom edit 3 --date 1998-07",
+		Args: cli.MinimumNArgs(1),
 		RunE: func(cmd *cli.Command, args []string) error {
 			c, err := ready(getenv, config.LibraryVar)
 			if err != nil {
@@ -603,6 +615,18 @@ func editCommand(getenv func(string) string) *cli.Command {
 			if err != nil {
 				return err
 			}
+			var newDate *filename.Date
+			if cmd.Flags().Changed("date") {
+				d, err := filename.ParseDate(date)
+				if err != nil {
+					return fmt.Errorf("%w; use 1998, 1998-07, 1998-07-04 or 1998-07-04_143205", err)
+				}
+				newDate = &d
+			}
+			var toAlbum *string
+			if cmd.Flags().Changed("album") {
+				toAlbum = &album
+			}
 			person, relations, err := library.SplitPeople(person, aliases)
 			if err != nil {
 				return err
@@ -621,9 +645,12 @@ func editCommand(getenv func(string) string) *cli.Command {
 				if cmd.Flags().Changed("desc") {
 					n.Description = desc
 				}
+				if newDate != nil {
+					n.Date = *newDate
+				}
 				n.Tags = append(slices.DeleteFunc(n.Tags, func(t string) bool { return slices.Contains(untag, t) }), tag...)
 				n.People = append(slices.DeleteFunc(n.People, func(p string) bool { return slices.Contains(unperson, p) }), person...)
-			}, library.AddRelations(relations))
+			}, library.AddRelations(relations), toAlbum)
 			return err
 		},
 	}
@@ -633,6 +660,8 @@ func editCommand(getenv func(string) string) *cli.Command {
 	f.StringArrayVar(&untag, "untag", "tag to remove")
 	f.StringArrayVar(&person, "person", `person to add, such as june or "june: sister family"`)
 	f.StringArrayVar(&unperson, "unperson", "person to remove")
+	f.StringVar(&date, "date", "", "new date, such as 1998, 1998-07 or 1998-07-04_143205")
+	f.StringVar(&album, "album", "", `album to move to, such as italy-trip or "2025-12 italy-trip"; "" for none`)
 	f.BoolVarP(&yes, "yes", "y", false, "do not ask first")
 	return cmd
 }
