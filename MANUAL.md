@@ -122,6 +122,8 @@ While typing: Enter goes to the next field, Shift+Tab goes back, Tab completes a
 ### Good to know
 
 - **"new:"** beside tags or people marks words you have not used before. It is a handy check for typing mistakes.
+- **Photos you have already named:** if a name is in [this format](#how-files-are-named-and-filed), such as `2020-10-25 colosseum -- rome @june.jpg`, its description, tags and people are filled in for you. For an event, you see what all its photos share, and each photo keeps the rest of its own.
+- **"already in the library":** an identical file is there with the same details, so saving only sets the original aside. Change any detail, or type an album, and it is filed as normal. The other copy stays where it is.
 - **Mixed events:** if only a few photos differ, type the shared details first, then press `o`. Each photo starts with those details.
 - **Large events:** Preview opens the first 40 photos. Press `o` to see every one.
 - **Events split in the wrong places:** a new event starts after 6 quiet hours or a 50 km jump. Change the time with `darkroom review --gap 24h`.
@@ -325,7 +327,7 @@ darkroom import ~/Pictures/inbox/pompeii --desc "pompeii graffiti" --tag italy -
 - An existing file is never overwritten.
 - The tool does not delete your photos. It moves them to `PHOTO_TRASH`, which only you empty. If that folder is on a different disk, the move is a checked copy followed by removing the original.
 - If an import is interrupted, run it again. It carries on where it stopped.
-- **Exact duplicates** anywhere in the inbox, or already in the library, are set aside. Resized or re-saved versions are different files, so they are kept.
+- **Exact duplicates** anywhere in the inbox are set aside. So are photos already in the library, unless you give them details that the library copy does not have. Everything inside the library folder counts, so keep backups somewhere else. Resized or re-saved versions are different files, so they are kept.
 - **Live Photos and RAW+JPEG pairs** stay together under one name.
 
 **This is not a backup.** Keep a second copy of your library somewhere else.

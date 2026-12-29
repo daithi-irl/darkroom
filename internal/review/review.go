@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -37,7 +38,9 @@ type Options struct {
 type job struct {
 	units     []*inbox.Unit
 	f         fields
-	accept    bool // weak dates confirmed
+	known     library.Known // from the photos' names; what f started as
+	differ    [nFields]bool // the names say more, not the same for each photo
+	accept    bool          // weak dates confirmed
 	uncertain bool
 	event     int // number shown to the user
 	single    bool
@@ -45,9 +48,21 @@ type job struct {
 	done      bool
 }
 
+// know reads what the photos' own names say.
+func (j *job) know() {
+	j.known, j.differ = library.Common(j.units), [nFields]bool{}
+	for _, u := range j.units {
+		k := library.KnownOf(u)
+		j.differ[fDesc] = j.differ[fDesc] || k.Description != j.known.Description
+		j.differ[fTags] = j.differ[fTags] || len(k.Tags) > len(j.known.Tags)
+		j.differ[fPeople] = j.differ[fPeople] || len(k.People) > len(j.known.People)
+	}
+}
+
 type saved struct {
 	job      *job
 	units    []*inbox.Unit
+	already  int // of units, how many the library had
 	batch    string
 	rejected bool
 }
@@ -83,6 +98,7 @@ type (
 		job      *job
 		total    int
 		done     int
+		already  int // of done, how many the library had
 		batch    string
 		rejected bool
 		err      error
@@ -94,8 +110,8 @@ type (
 )
 
 // Run shows the interface until the user quits, and returns how many photos
-// were filed and rejected.
-func Run(o Options) (filed, rejected int, err error) {
+// were filed, were in the library already, and were rejected.
+func Run(o Options) (filed, already, rejected int, err error) {
 	m := newModel(o)
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	m.send = p.Send
@@ -105,17 +121,21 @@ func Run(o Options) (filed, rejected int, err error) {
 			if s.rejected {
 				rejected += len(s.units)
 			} else {
-				filed += len(s.units)
+				filed += len(s.units) - s.already
+				already += s.already
 			}
 		}
 	}
-	return filed, rejected, errors.Join(err, m.failed, m.scr.clear())
+	return filed, already, rejected, errors.Join(err, m.failed, m.scr.clear())
 }
 
 func newModel(o Options) *model {
 	m := &model{o: o, scr: &screen{v: o.Viewer}, events: len(o.Groups), stop: &atomic.Bool{}, w: 100, h: 40, send: func(tea.Msg) {}}
 	for i, g := range o.Groups {
-		m.jobs = append(m.jobs, &job{units: g.Units, uncertain: g.Uncertain, event: i + 1, single: len(g.Units) == 1})
+		j := &job{units: g.Units, uncertain: g.Uncertain, event: i + 1, single: len(g.Units) == 1}
+		j.know()
+		j.f = known(j.known)
+		m.jobs = append(m.jobs, j)
 	}
 	m.load()
 	return m
@@ -147,10 +167,15 @@ func (m *model) refresh() {
 		return
 	}
 	d, _, err := j.f.details(true, m.o.Vocabulary.Aliases)
+	d.Shown = j.known
 	if err == nil {
 		var plan []library.Entry
 		if plan, err = library.Plan(m.o.Library, j.units[:1], d); err == nil {
-			m.name = "already in the library; the original will be set aside"
+			if plan[0].Already() {
+				filed, _ := filepath.Rel(m.o.Library, plan[0].Filed)
+				m.name = "already in the library with these details; change one to file it again, or save to just set the original aside. The copy is " + filed
+				return
+			}
 			for _, dst := range plan[0].Dst {
 				if dst != "" {
 					m.name = strings.TrimPrefix(strings.TrimPrefix(dst, m.o.Library), "/")
@@ -454,6 +479,8 @@ func (m *model) oneByOne() tea.Cmd {
 	for _, u := range j.units {
 		p := *j
 		p.units, p.single, p.uncertain = []*inbox.Unit{u}, true, u.Taken.Confirm
+		p.know()
+		p.f = j.f.rebase(j.known, p.known)
 		parts = append(parts, &p)
 	}
 	m.jobs = slices.Replace(m.jobs, m.cur, m.cur+1, parts...)
@@ -487,6 +514,8 @@ func (m *model) regroup() tea.Cmd {
 		return nil
 	}
 	g.single = false
+	g.know()
+	g.f = j.f.rebase(j.known, g.known)
 	m.jobs, m.cur = rest, at
 	m.load()
 	return m.open()
@@ -499,6 +528,7 @@ func (m *model) save(again bool) tea.Cmd {
 		return nil
 	}
 	d, relations, err := j.f.details(j.accept, m.o.Vocabulary.Aliases)
+	d.Shown = j.known
 	if err != nil {
 		m.warn(err)
 		return nil
@@ -508,12 +538,12 @@ func (m *model) save(again bool) tea.Cmd {
 		m.warn(err)
 		return nil
 	}
-	if d.Description == "" && len(d.Tags) == 0 && !again {
+	if d.Description == "" && len(d.Tags) == 0 && !j.differ[fDesc] && !j.differ[fTags] && !again {
 		m.again = "enter"
 		m.say("No description or tags. Press enter again to file with just the date.")
 		return nil
 	}
-	return m.change(j, false, func(im *library.Importer) (int, error) {
+	return m.change(j, false, plan, func(im *library.Importer) (int, error) {
 		im.People = library.AddRelations(relations)
 		return im.Run(plan)
 	})
@@ -521,12 +551,12 @@ func (m *model) save(again bool) tea.Cmd {
 
 func (m *model) reject() tea.Cmd {
 	j := m.job()
-	return m.change(j, true, func(im *library.Importer) (int, error) { return im.Reject(j.units) })
+	return m.change(j, true, nil, func(im *library.Importer) (int, error) { return im.Reject(j.units) })
 }
 
 // change closes the photos and then runs an import or reject in the
-// background.
-func (m *model) change(j *job, rejected bool, do func(*library.Importer) (int, error)) tea.Cmd {
+// background. plan is what an import will do.
+func (m *model) change(j *job, rejected bool, plan []library.Entry, do func(*library.Importer) (int, error)) tea.Cmd {
 	m.busy = "Copying and checking"
 	if rejected {
 		m.busy = "Setting aside"
@@ -543,6 +573,11 @@ func (m *model) change(j *job, rejected bool, do func(*library.Importer) (int, e
 		im.Report = func(library.Entry) { n++; m.send(progressMsg{n, total}) }
 		out.done, out.err = do(im)
 		out.batch = im.Batch
+		for _, e := range plan[:min(out.done, len(plan))] {
+			if e.Already() {
+				out.already++
+			}
+		}
 		return out
 	}
 }
@@ -551,7 +586,7 @@ func (m *model) finished(r savedMsg) tea.Cmd {
 	m.busy = ""
 	j := r.job
 	if r.done > 0 {
-		m.undo = append(m.undo, saved{j, slices.Clone(j.units[:r.done]), r.batch, r.rejected})
+		m.undo = append(m.undo, saved{j, slices.Clone(j.units[:r.done]), r.already, r.batch, r.rejected})
 		j.units = j.units[r.done:]
 		if !r.rejected {
 			m.learn(j.f)
@@ -571,11 +606,16 @@ func (m *model) finished(r savedMsg) tea.Cmd {
 		m.warn(fmt.Errorf("%w. %d of %d were done; if this repeats, quit and start the review again", r.err, r.done, r.total))
 		return m.open()
 	}
-	verb := "Filed"
-	if r.rejected {
-		verb = "Set aside"
+	switch filed := r.done - r.already; {
+	case r.rejected:
+		m.say("Set aside %s. Press u to undo.", count(r.done, "item"))
+	case filed == 0:
+		m.say("Nothing new filed: %s already in the library, so set aside. Press u to undo.", count(r.done, "item"))
+	case r.already > 0:
+		m.say("Filed %s. Set aside %d already in the library. Press u to undo.", count(filed, "item"), r.already)
+	default:
+		m.say("Filed %s. Press u to undo.", count(filed, "item"))
 	}
-	m.say("%s %s. Press u to undo.", verb, count(r.done, "item"))
 	return m.move(1)
 }
 
@@ -639,13 +679,14 @@ func (m *model) undone(r undoneMsg) tea.Cmd {
 		j.units = nil
 	}
 	j.units = append(slices.Clone(r.s.units), j.units...)
-	j.done, j.touched = false, !j.f.blank()
+	j.done, j.touched = false, j.f != known(j.known)
 	for _, u := range r.s.units {
 		for _, it := range u.Items {
 			restat(&it.File)
-			if _, err := os.Lstat(it.InLibrary); err != nil { // the copy was undone
-				it.InLibrary = ""
-			}
+			it.InLibrary = slices.DeleteFunc(it.InLibrary, func(p string) bool { // the copy was undone
+				_, err := os.Lstat(p)
+				return err != nil
+			})
 			for i := range it.Dups {
 				restat(&it.Dups[i])
 			}

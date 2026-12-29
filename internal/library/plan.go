@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,12 +28,19 @@ type Details struct {
 	Date         *filename.Date // replaces the detected date
 	Shift        time.Duration  // corrects a camera clock that was wrong
 	AcceptDates  bool           // use weak date guesses as they are
+	Shown        Known          // what the user saw before typing; see Known.with
 }
 
 // Entry is one unit and where its files go.
 type Entry struct {
-	Unit *inbox.Unit
-	Dst  []string // per item; "" when the library already has that file
+	Unit  *inbox.Unit
+	Dst   []string // per item; "" when the library already has that file
+	Filed string   // the library's copy, if it already has these details
+}
+
+// Already reports that there is nothing to copy.
+func (e Entry) Already() bool {
+	return !slices.ContainsFunc(e.Dst, func(d string) bool { return d != "" })
 }
 
 // UncertainError lists files whose date the user must settle first.
@@ -57,24 +65,13 @@ func Plan(root string, units []*inbox.Unit, d Details) ([]Entry, error) {
 		return nil, errors.New("use either a new date or a shift, not both")
 	}
 	dates := make([]filename.Date, len(units))
-	var unsure []*inbox.Unit
 	for i, u := range units {
 		dates[i] = u.Taken.Date
-		switch {
-		case d.Date != nil:
+		if d.Date != nil {
 			dates[i] = *d.Date
-		case inLibrary(u) != "": // it keeps the name it already has
-		case u.Taken.Confirm && !d.AcceptDates:
-			unsure = append(unsure, u)
-		case d.Shift != 0:
-			if !dates[i].HasTime {
-				return nil, fmt.Errorf("%s has no time to shift; give it a date instead", filepath.Base(u.Items[0].Path))
-			}
+		} else if d.Shift != 0 && dates[i].HasTime {
 			dates[i] = filename.FromWall(dates[i].Wall().Add(d.Shift))
 		}
-	}
-	if len(unsure) > 0 {
-		return nil, &UncertainError{unsure}
 	}
 
 	n := namer{root: root, used: map[string]map[string]bool{}}
@@ -82,9 +79,27 @@ func Plan(root string, units []*inbox.Unit, d Details) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	names := make([]filename.Name, len(units))
+	filed := make([]string, len(units))
+	var unsure []*inbox.Unit
+	for i, u := range units {
+		k := KnownOf(u).with(d)
+		names[i] = filename.Name{Date: dates[i], Description: k.Description, Tags: k.Tags, People: k.People}
+		filed[i] = alreadyFiled(u, names[i], album, d.Date != nil || d.Shift != 0)
+		switch {
+		case filed[i] != "" || d.Date != nil: // the date is not in doubt
+		case u.Taken.Confirm && !d.AcceptDates:
+			unsure = append(unsure, u)
+		case d.Shift != 0 && !u.Taken.Date.HasTime:
+			return nil, fmt.Errorf("%s has no time to shift; give it a date instead", filepath.Base(u.Items[0].Path))
+		}
+	}
+	if len(unsure) > 0 {
+		return nil, &UncertainError{unsure}
+	}
 	var plan []Entry
 	for i, u := range units {
-		e, err := n.place(u, dates[i], album, d)
+		e, err := n.place(u, names[i], album, filed[i])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Base(u.Items[0].Path), err)
 		}
@@ -93,10 +108,32 @@ func Plan(root string, units []*inbox.Unit, d Details) ([]Entry, error) {
 	return plan, nil
 }
 
-func inLibrary(u *inbox.Unit) string {
+// alreadyFiled returns the library's copy of a unit, unless the user has said
+// something that no copy has in its name: then the unit is filed as if it were
+// new. This also lets an interrupted import carry on where it stopped.
+func alreadyFiled(u *inbox.Unit, want filename.Name, album string, dated bool) string {
+	want.Ext = "x" // any will do
+	w, err := want.Normalize()
+	if err != nil {
+		return ""
+	}
+	blank := Known{w.Description, w.Tags, w.People}.Blank()
 	for _, it := range u.Items {
-		if it.InLibrary != "" {
-			return it.InLibrary
+		for _, p := range it.InLibrary {
+			if album != "" && filepath.Dir(p) != album {
+				continue
+			}
+			if blank && !dated {
+				return p
+			}
+			have, err := filename.Parse(p)
+			// 2025 says nothing new about a photo filed under 2025-12-12.
+			if err != nil || (dated && !strings.HasPrefix(have.Date.String(), w.Date.String())) {
+				continue
+			}
+			if blank || (have.Description == w.Description && slices.Equal(have.Tags, w.Tags) && slices.Equal(have.People, w.People)) {
+				return p
+			}
 		}
 	}
 	return ""
@@ -107,19 +144,20 @@ type namer struct {
 	used map[string]map[string]bool // folder -> names without extension
 }
 
-func (n *namer) place(u *inbox.Unit, date filename.Date, album string, d Details) (Entry, error) {
-	e := Entry{Unit: u, Dst: make([]string, len(u.Items))}
-
-	name := filename.Name{Date: date, Description: d.Description, Tags: d.Tags, People: d.People}
-	dir := album
+// place chooses where a unit goes. filed is the copy the library already has
+// with these details, if any; other copies do not count.
+func (n *namer) place(u *inbox.Unit, name filename.Name, album, filed string) (Entry, error) {
+	e := Entry{Unit: u, Dst: make([]string, len(u.Items)), Filed: filed}
+	have := func(it *inbox.Item) bool { return filed != "" && len(it.InLibrary) > 0 }
+	date, dir := name.Date, album
 
 	// If one half is already filed, the rest joins it under the same name, or
 	// under the next number if a different file has that name.
-	if filed := inLibrary(u); filed != "" {
+	if filed != "" {
 		base := strings.TrimSuffix(filed, filepath.Ext(filed))
 		free := true
 		for i, it := range u.Items {
-			if it.InLibrary != "" {
+			if have(it) {
 				continue
 			}
 			e.Dst[i] = base + strings.ToLower(filepath.Ext(it.Path))
@@ -148,7 +186,7 @@ func (n *namer) place(u *inbox.Unit, date filename.Date, album string, d Details
 	for {
 		var stem string
 		for i, it := range u.Items {
-			if it.InLibrary != "" {
+			if have(it) {
 				continue
 			}
 			name.Ext = filepath.Ext(it.Path)

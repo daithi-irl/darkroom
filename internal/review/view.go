@@ -108,8 +108,12 @@ func (m *model) draw(rows int) string {
 			v = m.inputs[i].view(max(m.w-20, 10))
 		} else if v == "" && i == fDate {
 			v = dim.Render("as recorded")
+		} else if v == "" && j.differ[i] {
+			v = dim.Render("each photo keeps its own")
 		} else if v == "" {
 			v = dim.Render("-")
+		} else if j.differ[i] && i != fDesc {
+			v += dim.Render("   and each photo's own")
 		}
 		var fresh []string
 		if i == fTags {

@@ -67,7 +67,7 @@ func printScan(out io.Writer, r *inbox.Result, gap time.Duration, files bool) {
 		for _, it := range u.Items {
 			size += it.Size
 			dups += len(it.Dups)
-			if it.InLibrary != "" {
+			if len(it.InLibrary) > 0 {
 				filed++
 			}
 		}
@@ -115,8 +115,8 @@ func printUnit(out io.Writer, u *inbox.Unit) {
 		for _, d := range it.Dups {
 			fmt.Fprintf(out, "       %-20s   duplicate: %s\n", "", d.Path)
 		}
-		if it.InLibrary != "" {
-			fmt.Fprintf(out, "       %-20s   in library: %s\n", "", filepath.Base(it.InLibrary))
+		for _, p := range it.InLibrary {
+			fmt.Fprintf(out, "       %-20s   in library: %s\n", "", filepath.Base(p))
 		}
 	}
 }

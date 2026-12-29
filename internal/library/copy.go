@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -120,15 +121,21 @@ func (im *Importer) file(e Entry) error {
 		if err := publish(copies[i].tmp, e.Dst[i]); err != nil {
 			return err
 		}
-		it.InLibrary = e.Dst[i] // so that planning again does not file it twice
+		it.InLibrary = append([]string{e.Dst[i]}, it.InLibrary...) // so that planning again does not file it twice
 		if err := im.log("copied", it.Path, e.Dst[i], copies[i].sum); err != nil {
 			return err
 		}
 	}
-	for _, it := range e.Unit.Items {
+	for i, it := range e.Unit.Items {
 		kept := it.InLibrary
-		if info, err := os.Stat(kept); err != nil || info.Size() != it.Size {
-			return fmt.Errorf("the library copy %s is missing or changed, so the original was left alone", kept)
+		if e.Dst[i] != "" {
+			kept = []string{e.Dst[i]}
+		}
+		if !slices.ContainsFunc(kept, func(p string) bool {
+			info, err := os.Stat(p)
+			return err == nil && info.Size() == it.Size
+		}) {
+			return fmt.Errorf("the library copy %s is missing or changed, so the original was left alone", strings.Join(kept, " or "))
 		}
 		for _, f := range append([]media.File{it.File}, it.Dups...) {
 			if err := im.setAside(f); err != nil {

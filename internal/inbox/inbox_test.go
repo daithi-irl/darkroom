@@ -59,7 +59,7 @@ func (f *fixture) describe(r *Result) string {
 				p, _ := filepath.Rel(f.inbox, d.Path)
 				s += "=" + p
 			}
-			if it.InLibrary != "" {
+			if len(it.InLibrary) > 0 {
 				s += "[lib]"
 			}
 			parts = append(parts, s)

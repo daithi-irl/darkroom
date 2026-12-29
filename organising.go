@@ -76,11 +76,14 @@ func reviewCommand(getenv func(string) string, v viewer.Viewer) *cli.Command {
 			if noView {
 				v = nil
 			}
-			filed, rejected, err := review.Run(review.Options{
+			filed, already, rejected, err := review.Run(review.Options{
 				Inbox: in, Trash: c.Dir(config.TrashVar), Library: c.Dir(config.LibraryVar),
 				Viewer: v, Vocabulary: vocab, Groups: inbox.GroupUnits(r.Units, gap),
 			})
 			fmt.Fprintf(out, "Filed %d, rejected %d.\n", filed, rejected)
+			if already > 0 {
+				fmt.Fprintf(out, "Not filed because the library already had them with the same details: %d.\n", already)
+			}
 			return err
 		},
 	}

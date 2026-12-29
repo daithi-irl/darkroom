@@ -366,3 +366,80 @@ func TestAliasWhileReviewing(t *testing.T) {
 		t.Errorf("completed to %q", got)
 	}
 }
+
+// named starts a review of one event whose photos were named by hand. The
+// library has a backup of the first two.
+func named(t *testing.T) *rig {
+	r := start(t)
+	os.RemoveAll(r.root + "/inbox")
+	for _, p := range []string{"inbox/2020-10-25 forum -- rome sunny @june.jpg", "inbox/2020-10-25 lunch -- food rome @june.jpg", "inbox/2020-10-25 view -- rome @june.jpg",
+		"lib/backup/2020-10-25 forum -- rome sunny @june.jpg", "lib/backup/2020-10-25 lunch -- food rome @june.jpg"} {
+		os.MkdirAll(filepath.Dir(r.root+"/"+p), 0o755)
+		os.WriteFile(r.root+"/"+p, []byte(filepath.Base(p)), 0o644)
+	}
+	res, err := inbox.Scan(inbox.Options{Inbox: r.root + "/inbox", Library: r.root + "/lib", Now: time.Now(), Zone: time.UTC,
+		ReadMeta: func([]string) (map[string]media.Meta, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := r.m.o
+	o.Groups = inbox.GroupUnits(res.Units, inbox.DefaultGap)
+	r.m = newModel(o)
+	return r
+}
+
+func (r *rig) filed() string {
+	return strings.ReplaceAll(strings.Join(slices.DeleteFunc(strings.Split(r.tree("lib"), "\n"), func(p string) bool { return strings.Contains(p, "backup") }), "\n"), "lib/2020/2020-10/2020-10-25 ", "")
+}
+
+func TestPhotosNamedByHand(t *testing.T) {
+	// New details for the event join what each name says.
+	r := named(t)
+	r.shows("each photo keeps its own")
+	r.shows("rome   and each photo's own")
+	r.shows("already in the library")
+	r.keys("t", ", italy", "esc")
+	r.shows("forum -- italy rome sunny @june.jpg")
+	r.keys("enter")
+	if got, want := r.filed(), "forum -- italy rome sunny @june.jpg\nlunch -- food italy rome @june.jpg\nview -- italy rome @june.jpg"; got != want {
+		t.Errorf("event:\n%s", got)
+	}
+	if r.m.note != "Filed 3 items. Press u to undo." {
+		t.Error(r.m.note)
+	}
+	r.keys("u") // the backup is known again, but what was typed is still new
+	r.shows("Undone: 3 items")
+	r.shows("forum -- italy rome sunny @june.jpg")
+
+	// Nothing new: only the photo without a copy is filed, and it says so.
+	r = named(t)
+	r.keys("enter")
+	if got := r.filed(); got != "view -- rome @june.jpg" || r.m.note != "Filed 1 item. Set aside 2 already in the library. Press u to undo." {
+		t.Errorf("%s\n%s", got, r.m.note)
+	}
+
+	// One at a time, each starts with its own details and the shared changes.
+	r = named(t)
+	r.keys("t", ", italy", "esc", "o")
+	r.shows("forum")
+	if f := r.m.job().f; f[fDesc] != "forum" || f[fTags] != "rome, italy, sunny" || f[fPeople] != "june" {
+		t.Errorf("first photo: %q", f)
+	}
+	r.keys("g") // and back again, without giving every photo the first one's details
+	if f := r.m.job().f; f[fDesc] != "" || f[fTags] != "rome, italy" || f[fPeople] != "june" {
+		t.Errorf("whole event: %q", f)
+	}
+	r = named(t)
+	r.keys("o", "enter")
+	if r.filed() != "" || !strings.Contains(r.m.note, "Nothing new filed") {
+		t.Errorf("%s\n%s", r.filed(), r.m.note)
+	}
+	r.keys("e", " outside", "esc", "enter")
+	if got := r.filed(); got != "lunch outside -- food rome @june.jpg" {
+		t.Error(got)
+	}
+	r.keys("q")
+	if strings.Contains(r.m.note, "not saved") {
+		t.Error("details from a name are not unsaved typing")
+	}
+}

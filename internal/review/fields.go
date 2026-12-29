@@ -23,8 +23,6 @@ var labels = [nFields]string{"Description", "Tags", "People", "Album", "Date"}
 
 type fields [nFields]string
 
-func (f fields) blank() bool { return f == fields{} }
-
 func list(s string) []string {
 	var out []string
 	for _, w := range strings.Split(s, ",") {
@@ -43,6 +41,37 @@ func peopleIn(s string) []string {
 		out[i] = strings.TrimSpace(name)
 	}
 	return out
+}
+
+// known shows what the photos' own names say.
+func known(k library.Known) fields {
+	return fields{fDesc: k.Description, fTags: strings.Join(k.Tags, ", "), fPeople: strings.Join(k.People, ", ")}
+}
+
+// rebase carries what was typed over to a job for other photos. Details that
+// only came from the old photos' names give way to those of the new ones.
+func (f fields) rebase(from, to library.Known) fields {
+	if f[fDesc] == from.Description {
+		f[fDesc] = to.Description
+	}
+	words := func(s, kind string, from, to []string) string {
+		gone, more := library.Without(from, to), library.Without(to, from)
+		if len(gone)+len(more) == 0 {
+			return s
+		}
+		var out, have []string
+		for _, typed := range list(s) {
+			name, _, _ := strings.Cut(typed, ":")
+			w, err := filename.CleanWord(kind, name)
+			if err != nil || !slices.Contains(gone, w) {
+				out, have = append(out, typed), append(have, w)
+			}
+		}
+		return strings.Join(append(out, library.Without(more, have)...), ", ")
+	}
+	f[fTags] = words(f[fTags], "tag", from.Tags, to.Tags)
+	f[fPeople] = words(f[fPeople], "person", from.People, to.People)
+	return f
 }
 
 func (f fields) details(accept bool, a library.Aliases) (library.Details, library.Relations, error) {

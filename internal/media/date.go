@@ -50,6 +50,10 @@ func PickDate(f File, m Meta, now time.Time, loc *time.Location) Taken {
 	if ok {
 		return Taken{Date: named, Source: "filename (day only)", Rank: 6}
 	}
+	// A month or year alone counts only in a name that is clearly the user's.
+	if n, err := filename.Parse(f.Path); err == nil && usable(n.Date) && (n.Description != "" || len(n.Tags)+len(n.People) > 0) {
+		return Taken{Date: n.Date, Source: "filename", Rank: 6}
+	}
 	if d, valid := parseMeta(m.Digitized); valid && usable(d) {
 		return Taken{Date: d, Source: "date scanned or saved", Confirm: true, Rank: 7}
 	}

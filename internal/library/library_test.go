@@ -176,7 +176,7 @@ func TestResumeAfterInterruption(t *testing.T) {
 	w.add("inbox/a.mov", "the video", noon)
 	w.add("lib/2025/2025-12/2025-12-12_120000 x.heic", "photo", "")
 	w.add("lib/.photo/tmp/.copy-123", "partial", "")
-	if err := w.run(Details{Description: "ignored"}); err != nil {
+	if err := w.run(Details{Description: "X"}); err != nil {
 		t.Fatal(err)
 	}
 	w.want("2del/a.heic=photo", "2del/a.mov=the video",
@@ -196,10 +196,63 @@ func TestPartnerNameTaken(t *testing.T) {
 	w.add("inbox/a.heic", "photo", noon)
 	w.add("inbox/a.mov", "the video", noon)
 	w.add("inbox/b.jpg", "unrelated", noon)
-	w.must(w.run(Details{Description: "new"}))
+	w.must(w.run(Details{Description: "x", Tags: []string{"sea"}}))
 	w.want("2del/a.heic=photo", "2del/a.mov=the video", "2del/b.jpg=unrelated",
 		dir+" x -- sea.heic=photo", dir+" x -- sea.mov=trimmed", dir+"-2 x -- sea.mov=the video",
-		"lib/2025/2025-12/2025-12-12_120000 new.jpg=unrelated")
+		"lib/2025/2025-12/2025-12-12_120000 x -- sea.jpg=unrelated")
+}
+
+// Photos named by hand keep those details, and a copy elsewhere in the library,
+// such as a backup, does not stop new details from being saved.
+func TestNamedByHand(t *testing.T) {
+	name := "2020-10-25 colosseum -- rome @june.jpg"
+	backup := "lib/backup/2020/25-10-2020 italy/" + name
+	filed := "lib/2020/2020-10/"
+	for _, tc := range []struct {
+		what   string
+		d      Details
+		inbox  string
+		copies string // in the library already
+		want   string // new in the library, or "" for nothing
+	}{
+		{"no copy", Details{}, name, "", filed + name},
+		{"nothing new", Details{}, name, backup, ""},
+		{"same details typed", Details{Description: "Colosseum"}, name, backup, ""},
+		{"new tag", Details{Tags: []string{"holiday"}}, name, backup, filed + "2020-10-25 colosseum -- holiday rome @june.jpg"},
+		{"new description", Details{Description: "at last"}, name, backup, filed + "2020-10-25 at last -- rome @june.jpg"},
+		{"new album", Details{Album: "rome"}, name, backup, "lib/2020/2020-10 rome/" + name},
+		{"new date", Details{Date: &filename.Date{Year: 2019}}, name, backup, "lib/2019/2019 colosseum -- rome @june.jpg"},
+		{"plain name, nothing typed", Details{Date: nil}, "IMG_20201025.jpg", backup, ""},
+		{"plain name, typed", Details{Description: "sunset"}, "IMG_20201025.jpg", backup, filed + "2020-10-25 sunset.jpg"},
+		{"tag taken off", Details{Description: "colosseum", People: []string{"june"},
+			Shown: Known{"colosseum", []string{"rome"}, []string{"june"}}}, name, backup, filed + "2020-10-25 colosseum -- @june.jpg"},
+		{"month only", Details{}, "2020-10 colosseum.jpg", "", filed + "2020-10 colosseum.jpg"},
+		{"named by a camera app", Details{}, "2020-10-25 14.32.05.jpg", "", filed + "2020-10-25_143205.jpg"},
+	} {
+		w := newWorld(t)
+		w.add("inbox/"+tc.inbox, "photo", "")
+		want := []string{"2del/" + tc.inbox + "=photo"}
+		if tc.copies != "" {
+			w.add(tc.copies, "photo", "")
+			want = append(want, tc.copies+"=photo")
+		}
+		if tc.want != "" {
+			want = append(want, tc.want+"=photo")
+		}
+		if err := w.run(tc.d); err != nil {
+			t.Errorf("%s: %v", tc.what, err)
+		}
+		t.Log(tc.what)
+		w.want(want...)
+
+		// If only the original was left to set aside, repeating files nothing.
+		w.add("inbox/"+tc.inbox, "photo", "")
+		w.must(os.Remove(w.root + "/2del/" + tc.inbox))
+		if err := w.run(tc.d); err != nil {
+			t.Errorf("%s, again: %v", tc.what, err)
+		}
+		w.want(want...)
+	}
 }
 
 func TestDates(t *testing.T) {

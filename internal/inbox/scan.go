@@ -27,7 +27,7 @@ type Item struct {
 	Meta      media.Meta
 	Taken     media.Taken
 	Dups      []media.File // identical files in the inbox
-	InLibrary string       // identical file already in the library, if any
+	InLibrary []string     // identical files already in the library
 }
 
 // Unit is one photo as you think of it: usually one file, but a Live Photo or
@@ -112,7 +112,7 @@ func Scan(o Options) (*Result, error) {
 	// Collect each set of identical files; a file with no twin is its own set.
 	type set struct {
 		files []media.File
-		lib   string
+		lib   []string
 	}
 	sets := map[string]*set{}
 	for _, fs := range sameSize {
@@ -127,9 +127,7 @@ func Scan(o Options) (*Result, error) {
 				sets[key] = s
 			}
 			if inLib[f.Path] {
-				if s.lib == "" || f.Path < s.lib {
-					s.lib = f.Path
-				}
+				s.lib = append(s.lib, f.Path)
 			} else {
 				s.files = append(s.files, f)
 			}
@@ -172,6 +170,7 @@ func Scan(o Options) (*Result, error) {
 				cmp.Compare(taken(a).Rank, taken(b).Rank),
 				cmp.Compare(a.Path, b.Path))
 		})
+		slices.Sort(s.lib)
 		keep := s.files[0]
 		items = append(items, &Item{File: keep, Meta: metas[keep.Path], Taken: taken(best), Dups: s.files[1:], InLibrary: s.lib})
 	}
