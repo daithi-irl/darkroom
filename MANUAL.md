@@ -178,9 +178,10 @@ darkroom search --near "london, canada" --within 20
 
 | Option | Finds |
 |---|---|
-| `--tag`, `--person` | That tag or person. Repeat for more than one. A person can be found by any [alias](#other-names-such-as-online-handles) |
+| `--tag` | That tag, on the photo or on [someone in it](#tags-on-people). Repeat for more than one |
+| `--person` | That person. Repeat for more than one. They can be found by any [alias](#other-names-such-as-online-handles) |
 | `--relation` | Someone with that [relationship to you](#how-people-are-related-to-you). Repeat for more than one |
-| `--person-tag` | Someone who has that [tag themselves](#tags-on-people), whatever the photo is tagged. Repeat for more than one |
+| `--person-tag` | Someone with that tag, ignoring tags on the photo itself. Repeat for more than one |
 | `--album` | Albums whose name contains this |
 | `--from`, `--to` | Dates, such as `2025`, `2025-01` or `2025-01-31`. Both ends are included |
 | `--type` | `photo` or `video` |
@@ -246,9 +247,9 @@ darkroom tags list
 | Command | What it does |
 |---|---|
 | `darkroom tags add <tag>...` | Adds suggestions before you first use them |
-| `darkroom tags rename <old> <new>` | Renames a tag on every photo |
+| `darkroom tags rename <old> <new>` | Renames a tag on every photo and person |
 | `darkroom tags merge <from> <into>` | Combines two tags, such as `italia` into `italy` |
-| `darkroom tags remove <tag>` | Takes a tag off every photo. The photos stay |
+| `darkroom tags remove <tag>` | Takes a tag off every photo and person. The photos stay |
 
 `darkroom people` has the same commands. `darkroom albums` lists your albums; to rename one, rename its folder in Finder and keep the date at the front.
 
@@ -312,21 +313,23 @@ Two people cannot share an alias. If you have already tagged photos with someone
 
 ### Tags on people
 
-Tags can describe people too, not just photos:
+People and photos share the same tags, so a tag can describe either:
 
 ```bash
 darkroom people tag june hiker dublin
 ```
 
-Then find every photo showing someone with that tag:
+Then this finds photos tagged `hiker` as well as every photo showing June:
 
 ```bash
-darkroom search --person-tag hiker
+darkroom search --tag hiker
 ```
 
-These are separate from tags on photos: `--tag hiker` finds photos you tagged `hiker`, and `--person-tag hiker` finds photos of people who are hikers. You can combine them, as in `--person-tag hiker --tag italy`.
+To leave out photos that only have the tag themselves, use `--person-tag hiker` instead.
 
-`darkroom people list` shows people's tags after `--`. To remove some, add `--remove`:
+`darkroom tags list` shows how many photos have each tag, and which people do. `darkroom tags rename`, `merge` and `remove` change a tag on photos and people together, and one `darkroom undo` reverses both. Tab completes the same tags whichever you used them on.
+
+`darkroom people list` shows each person's tags after `--`. To remove some, add `--remove`:
 
 ```bash
 darkroom people tag june dublin --remove
@@ -336,7 +339,7 @@ A tag with a space needs quotes: `"board games"` becomes `board-games`.
 
 ### The people.txt file
 
-Relationships, aliases and people's tags are kept in `people.txt` at the top of your library. You can edit it in any text editor. Aliases go in brackets after the name, tags go after ` -- `, and lines starting with `#` are notes:
+Relationships, aliases and which tags people have are kept in `people.txt` at the top of your library. You can edit it in any text editor. Aliases go in brackets after the name, tags go after ` -- `, and lines starting with `#` are notes:
 
 ```
 # My people

@@ -91,7 +91,7 @@ func (a Aliases) Names(name string) []string {
 type PeopleFacts struct {
 	Relations Relations
 	Aliases   Aliases
-	Tags      Relations // on the people themselves, not on photos
+	Tags      Relations // from the same set as the tags on photos
 	Problems  []string  // the lines that make no sense
 }
 
@@ -100,6 +100,15 @@ type facts struct{ aliases, rels, tags []string }
 
 func (p PeopleFacts) of(person string) facts {
 	return facts{p.Aliases[person], p.Relations[person], p.Tags[person]}
+}
+
+// TagsOf returns the tags of a person, whichever of their names is given.
+func (p PeopleFacts) TagsOf(person string) []string {
+	var out []string
+	for _, name := range p.Aliases.Names(person) {
+		out = union(out, p.Tags[name])
+	}
+	return out
 }
 
 // LoadPeople reads the people file, which need not exist.
@@ -266,6 +275,26 @@ func SetAliases(person string, aliases []string) PeopleEdit {
 // SetPersonTags replaces a person's tags.
 func SetPersonTags(person string, tags []string) PeopleEdit {
 	return editPerson(person, func(f *facts) { f.tags = tags })
+}
+
+// ReplaceTag renames a tag on everyone who has it, or with to "" removes it.
+func ReplaceTag(from, to string) PeopleEdit {
+	return func(text string) string {
+		all := parsePeople(text)
+		for _, person := range all.Tags.Who(from) {
+			var tags []string
+			for _, t := range all.Tags[person] {
+				if t == from {
+					t = to
+				}
+				if t != "" {
+					tags = union(tags, []string{t})
+				}
+			}
+			text = SetPersonTags(person, tags)(text)
+		}
+		return text
+	}
 }
 
 // editPerson changes part of what is said about a person.

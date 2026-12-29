@@ -197,6 +197,7 @@ type Query struct {
 	Tags, People []string
 	Related      [][]string                   // from each list, at least one of these people
 	Names        func(person string) []string // all they are called; nil for just that
+	TagsOf       func(person string) []string // a person's tags count as the photo's; may be nil
 	Album        string
 	From, To     *filename.Date
 	Kind         media.Kind // Other means any
@@ -271,23 +272,27 @@ func (x *Index) Search(q Query) ([]Hit, int, error) {
 		}
 		anyOf = append(anyOf, all)
 	}
-	aliasWords := map[string][]string{}
-	if len(text) > 0 && q.Names != nil {
-		for _, e := range x.entries {
-			for _, p := range e.name.People {
-				if _, ok := aliasWords[p]; !ok {
-					aliasWords[p] = words(strings.Join(names(p), " "))
-				}
+	tagsOf := q.TagsOf
+	if tagsOf == nil {
+		tagsOf = func(string) []string { return nil }
+	}
+	peopleTags, peopleWords := map[string][]string{}, map[string][]string{}
+	for _, e := range x.entries {
+		for _, p := range e.name.People {
+			if _, ok := peopleWords[p]; !ok {
+				peopleTags[p] = tagsOf(p)
+				peopleWords[p] = words(strings.Join(append(names(p), peopleTags[p]...), " "))
 			}
 		}
 	}
-	hasAll := func(have, want []string) bool {
-		return !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(have, w) })
+	tagged := func(e entry, tag string) bool {
+		return slices.Contains(e.name.Tags, tag) ||
+			slices.ContainsFunc(e.name.People, func(p string) bool { return slices.Contains(peopleTags[p], tag) })
 	}
 	var out []Hit
 	total := 0
 	for _, e := range x.entries {
-		if !hasAll(e.name.Tags, tags) ||
+		if slices.ContainsFunc(tags, func(t string) bool { return !tagged(e, t) }) ||
 			slices.ContainsFunc(anyOf, func(any []string) bool {
 				return !slices.ContainsFunc(any, func(p string) bool { return slices.Contains(e.name.People, p) })
 			}) ||
@@ -297,7 +302,7 @@ func (x *Index) Search(q Query) ([]Hit, int, error) {
 			slices.ContainsFunc(text, func(w string) bool {
 				starts := func(have string) bool { return strings.HasPrefix(have, w) }
 				return !slices.ContainsFunc(e.words, starts) &&
-					!slices.ContainsFunc(e.name.People, func(p string) bool { return slices.ContainsFunc(aliasWords[p], starts) })
+					!slices.ContainsFunc(e.name.People, func(p string) bool { return slices.ContainsFunc(peopleWords[p], starts) })
 			}) {
 			continue
 		}

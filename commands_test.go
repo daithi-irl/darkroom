@@ -646,7 +646,10 @@ func TestTagsOnPeople(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{"--person-tag dublin", "beach"},
 		{"--person-tag Hiker", "beach lunch party"},
-		{"--tag hiker", "party"}, // photos' own tags are separate
+		{"--tag dublin", "beach"}, // people and photos share tags
+		{"--tag hiker", "beach lunch party"},
+		{"--tag hiker --tag food", "lunch"},
+		{"dublin", "beach"}, // plain words too
 		{"--person-tag hiker --tag food", "lunch"},
 		{"--person-tag hiker --relation friend", "beach"},
 		{"--person-tag dublin --person tom", ""},
@@ -693,5 +696,44 @@ func TestTagsOnPeople(t *testing.T) {
 	}
 	if out := l.must("people", "tag", "tom", "hiker", "board games", "--remove"); out != "tom: no tags\n" {
 		t.Errorf("remove: %q", out)
+	}
+}
+
+func TestTagsAreShared(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- hiker sea @june.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- @tom.jpg", 2)
+	start := "june: friend -- hiker, dublin\ntom -- hiking, hiker\n"
+	l.write("lib/people.txt", start)
+	names := l.library()
+	if out := l.must("tags", "list"); out != "     0  dublin  (people: june)\n     1  hiker  (people: june, tom)\n     0  hiking  (people: tom)\n     1  sea\n" {
+		t.Errorf("list: %q", out)
+	}
+	if _, err := l.run("tags", "rename", "sea", "dublin", "-y"); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("rename to a tag only people have: %v", err)
+	}
+	for _, tc := range []struct{ args, people, photo string }{
+		{"rename hiker walker", "june: friend -- walker, dublin\ntom -- hiking, walker\n", "beach -- sea walker @june"},
+		{"merge hiking hiker", "june: friend -- hiker, dublin\ntom -- hiker\n", "beach -- hiker sea @june"},
+		{"merge hiker hiking", "june: friend -- hiking, dublin\ntom -- hiking\n", "beach -- hiking sea @june"},
+		{"remove hiker", "june: friend -- dublin\ntom -- hiking\n", "beach -- sea @june"},
+		{"rename dublin cork", "june: friend -- hiker, cork\ntom -- hiking, hiker\n", "beach -- hiker sea @june"}, // on no photo
+	} {
+		out := l.must(append([]string{"tags"}, append(strings.Fields(tc.args), "-y")...)...)
+		if l.people() != tc.people || !strings.Contains(l.library(), tc.photo) {
+			t.Errorf("%s: %q, %s", tc.args, l.people(), l.library())
+		}
+		if !strings.Contains(out, "Also changes these people: ") {
+			t.Errorf("%s did not mention people:\n%s", tc.args, out)
+		}
+		l.must("undo", "-y")
+		if l.people() != start || l.library() != names {
+			t.Errorf("undoing %s: %q, %s", tc.args, l.people(), l.library())
+		}
+	}
+	// Asking first, with no answer, changes neither.
+	l.must("tags", "remove", "hiker")
+	if l.people() != start || l.library() != names {
+		t.Error("changed without a yes")
 	}
 }

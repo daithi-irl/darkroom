@@ -234,10 +234,11 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			}
 		}
 	}
-	// move takes along what is said about a person.
+	// move makes the same change in the people file: to what is said about a
+	// person, or to a tag that people have.
 	move := func(from, to string) library.PeopleEdit {
-		if k != library.People {
-			return nil
+		if k == library.Tags {
+			return library.ReplaceTag(from, to)
 		}
 		return library.MovePerson(from, to)
 	}
@@ -256,6 +257,21 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 		}
 		return nil
 	}
+	// tagged returns the people who have a tag.
+	tagged := func(lib, tag string) ([]string, error) {
+		if k != library.Tags {
+			return nil, nil
+		}
+		known, err := library.LoadPeople(lib)
+		return known.Tags.Who(tag), err
+	}
+	sayTagged := func(cmd *cli.Command, lib, tag string) (bool, error) {
+		who, err := tagged(lib, tag)
+		if len(who) > 0 {
+			fmt.Fprintf(cmd.OutOrStdout(), "Also changes these people: %s\n", strings.Join(who, ", "))
+		}
+		return len(who) > 0, err
+	}
 	listAll := &cli.Command{
 		Use: "list", Short: "Show every " + one + " and how many photos use it", Args: cli.NoArgs,
 		RunE: func(cmd *cli.Command, _ []string) error {
@@ -266,8 +282,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if k == library.People {
 				return printPeople(cmd.OutOrStdout(), lib, have)
 			}
-			printCounts(cmd.OutOrStdout(), have)
-			return nil
+			return printTags(cmd.OutOrStdout(), lib, have)
 		},
 	}
 	var relations []string
@@ -363,11 +378,15 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if !exists && merge {
 				return fmt.Errorf("no %s called %s; to rename: darkroom %s rename %s %s", one, w[1], name, w[0], w[1])
 			}
+			onPeople, err := sayTagged(cmd, lib, w[0])
+			if err != nil {
+				return err
+			}
 			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], w[1]), move(w[0], w[1]), nil)
 			if !ok || err != nil {
 				return err
 			}
-			return library.ReplaceWord(lib, k, w[0], w[1], have[w[0]] > 0)
+			return library.ReplaceWord(lib, k, w[0], w[1], have[w[0]] > 0 || onPeople)
 		}
 	}
 	rename := &cli.Command{Use: "rename <old> <new>", Short: "Rename on every photo", Args: cli.ExactArgs(2), RunE: replace(false)}
@@ -384,6 +403,9 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			}
 			if _, ok := have[w[0]]; !ok {
 				return fmt.Errorf("no %s called %s", one, w[0])
+			}
+			if _, err := sayTagged(cmd, lib, w[0]); err != nil {
+				return err
 			}
 			ok, err := relabel(cmd, lib, true, nil, yes, swap(w[0], ""), move(w[0], ""), nil)
 			if !ok || err != nil {
@@ -530,9 +552,9 @@ func personTagCommand(setup func([]string) (string, map[string]int, []string, er
 	cmd := &cli.Command{
 		Use:   "tag <person> <tag>...",
 		Short: "Add tags to a person, such as hiker or dublin",
-		Long: "Add tags to a person, such as hiker or dublin, to find every photo they are on.\nThey are kept in " +
-			library.PeopleFile + " in your library, apart from the tags on photos.",
-		Example: "  darkroom people tag june hiker dublin\n  darkroom search --person-tag hiker",
+		Long: "Add tags to a person, such as hiker or dublin. Searching for the tag then finds\nevery photo they are on. People and photos share the same tags. Who has which is\nkept in " +
+			library.PeopleFile + " in your library.",
+		Example: "  darkroom people tag june hiker dublin\n  darkroom search --tag hiker",
 		Args:    cli.MinimumNArgs(2),
 		RunE: func(cmd *cli.Command, args []string) error {
 			lib, have, w, err := setup(args[:1])
@@ -626,6 +648,25 @@ func albumsCommand(getenv func(string) string) *cli.Command {
 			return nil
 		},
 	}
+}
+
+// printTags is printCounts with the people who have each tag.
+func printTags(out io.Writer, lib string, have map[string]int) error {
+	known, err := library.LoadPeople(lib)
+	if err != nil {
+		return err
+	}
+	if len(have) == 0 {
+		fmt.Fprintln(out, "None yet.")
+	}
+	for _, t := range slices.Sorted(maps.Keys(have)) {
+		line := fmt.Sprintf("%6d  %s", have[t], t)
+		if who := known.Tags.Who(t); len(who) > 0 {
+			line += "  (people: " + strings.Join(who, ", ") + ")"
+		}
+		fmt.Fprintln(out, line)
+	}
+	return nil
 }
 
 func printCounts(out io.Writer, m map[string]int) {

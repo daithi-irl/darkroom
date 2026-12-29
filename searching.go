@@ -86,7 +86,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			if err != nil {
 				return err
 			}
-			q.Names = known.Aliases.Names
+			q.Names, q.TagsOf = known.Aliases.Names, known.TagsOf
 			if len(relations)+len(personTags) > 0 {
 				printProblems(cmd.OutOrStdout(), known.Problems)
 			}
@@ -144,10 +144,10 @@ func searchCommand(getenv func(string) string) *cli.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringArrayVar(&q.Tags, "tag", "has this tag (repeat for more)")
+	f.StringArrayVar(&q.Tags, "tag", "has this tag, or shows someone who does (repeat for more)")
 	f.StringArrayVar(&q.People, "person", "shows this person, by name or alias (repeat for more)")
 	f.StringArrayVar(&relations, "relation", "shows someone with this relationship to you, such as family")
-	f.StringArrayVar(&personTags, "person-tag", "shows someone who has this tag themselves; see darkroom people tag --help")
+	f.StringArrayVar(&personTags, "person-tag", "shows someone who has this tag, ignoring the photo's own tags")
 	f.StringVar(&q.Album, "album", "", "in an album whose name contains this")
 	f.StringVar(&from, "from", "", "taken on or after, such as 2025 or 2025-01")
 	f.StringVar(&to, "to", "", "taken on or before; 2025 includes all of 2025")
@@ -163,7 +163,7 @@ type fact struct{ one, none string }
 
 var (
 	relationship = fact{"relationship", "no relationships are set yet; see darkroom people set --help"}
-	personTag    = fact{"tag", "no people have tags yet; see darkroom people tag --help. For tags on photos, use --tag"}
+	personTag    = fact{"tag", "no people have tags yet; see darkroom people tag --help"}
 )
 
 // peopleWith finds the people with each of the relationships or tags wanted.

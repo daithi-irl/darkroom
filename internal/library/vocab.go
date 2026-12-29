@@ -28,7 +28,8 @@ func (k Kind) Words(n *filename.Name) *[]string {
 }
 
 // Vocabulary counts the photos using each tag, person and album. Words added
-// by hand or in the people file but not used yet have a count of 0.
+// by hand or in the people file but not used yet have a count of 0. Photos and
+// people share one set of tags.
 type Vocabulary struct {
 	Tags, People, Albums map[string]int
 	Aliases              Aliases
@@ -55,6 +56,9 @@ func LoadVocabulary(root string) (Vocabulary, error) {
 		return v, err
 	}
 	v.Aliases = known.Aliases
+	for _, t := range known.Tags.All() {
+		v.Tags[t] = 0
+	}
 	for person := range known.Aliases {
 		v.People[person] = 0
 	}
