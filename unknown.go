@@ -11,11 +11,11 @@ import (
 	"darkroom/internal/library"
 )
 
-// explainNoMatches says why a search by person or relationship found nothing:
+// explainNoMatches says why a search by person, or by what is said about them, found nothing:
 // an error for someone the library has never heard of, or else notes about
 // people who are known but not on any photo.
-func explainNoMatches(lib string, people, relations []string) (notes []string, err error) {
-	if len(people)+len(relations) == 0 {
+func explainNoMatches(lib string, people, relations, tags []string) (notes []string, err error) {
+	if len(people)+len(relations)+len(tags) == 0 {
 		return nil, nil
 	}
 	v, err := library.LoadVocabulary(lib)
@@ -47,20 +47,26 @@ func explainNoMatches(lib string, people, relations []string) (notes []string, e
 			notes = append(notes, p+" is not on any photo yet.")
 		}
 	}
-	r, _, _, err := library.LoadPeople(lib)
+	known, err := library.LoadPeople(lib)
 	if err != nil {
 		return nil, err
 	}
-	for _, raw := range relations {
-		w, err := filename.CleanWord("relationship", raw)
-		if err != nil {
-			return nil, err
-		}
-		who := r.Who(w)
-		if !slices.ContainsFunc(who, func(p string) bool {
-			return slices.ContainsFunc(v.Aliases.Names(p), func(name string) bool { return v.People[name] > 0 })
-		}) {
-			notes = append(notes, fmt.Sprintf("Nobody with the relationship %s is on any photo yet (%s).", w, strings.Join(who, ", ")))
+	for _, x := range []struct {
+		kind fact
+		have library.Relations
+		want []string
+	}{{relationship, known.Relations, relations}, {personTag, known.Tags, tags}} {
+		for _, raw := range x.want {
+			w, err := filename.CleanWord(x.kind.one, raw)
+			if err != nil {
+				return nil, err
+			}
+			who := x.have.Who(w)
+			if !slices.ContainsFunc(who, func(p string) bool {
+				return slices.ContainsFunc(v.Aliases.Names(p), func(name string) bool { return v.People[name] > 0 })
+			}) {
+				notes = append(notes, fmt.Sprintf("Nobody with the %s %s is on any photo yet (%s).", x.kind.one, w, strings.Join(who, ", ")))
+			}
 		}
 	}
 	return notes, nil

@@ -180,6 +180,7 @@ darkroom search --near "london, canada" --within 20
 |---|---|
 | `--tag`, `--person` | That tag or person. Repeat for more than one. A person can be found by any [alias](#other-names-such-as-online-handles) |
 | `--relation` | Someone with that [relationship to you](#how-people-are-related-to-you). Repeat for more than one |
+| `--person-tag` | Someone who has that [tag themselves](#tags-on-people), whatever the photo is tagged. Repeat for more than one |
 | `--album` | Albums whose name contains this |
 | `--from`, `--to` | Dates, such as `2025`, `2025-01` or `2025-01-31`. Both ends are included |
 | `--type` | `photo` or `video` |
@@ -309,14 +310,39 @@ darkroom people alias june jb_92 --remove
 
 Two people cannot share an alias. If you have already tagged photos with someone's handle, combine the two first with `darkroom people merge junebug june`, then add the alias.
 
+### Tags on people
+
+Tags can describe people too, not just photos:
+
+```bash
+darkroom people tag june hiker dublin
+```
+
+Then find every photo showing someone with that tag:
+
+```bash
+darkroom search --person-tag hiker
+```
+
+These are separate from tags on photos: `--tag hiker` finds photos you tagged `hiker`, and `--person-tag hiker` finds photos of people who are hikers. You can combine them, as in `--person-tag hiker --tag italy`.
+
+`darkroom people list` shows people's tags after `--`. To remove some, add `--remove`:
+
+```bash
+darkroom people tag june dublin --remove
+```
+
+A tag with a space needs quotes: `"board games"` becomes `board-games`.
+
 ### The people.txt file
 
-Relationships and aliases are kept in `people.txt` at the top of your library. You can edit it in any text editor. Aliases go in brackets after the name, and lines starting with `#` are notes:
+Relationships, aliases and people's tags are kept in `people.txt` at the top of your library. You can edit it in any text editor. Aliases go in brackets after the name, tags go after ` -- `, and lines starting with `#` are notes:
 
 ```
 # My people
-june (junebug, jb-92): sister, family
+june (junebug, jb-92): sister, family -- hiker, dublin
 mary-smith: friend, best-friend
+tom -- hiker
 ```
 
 Renaming, merging or removing a person updates this file too, and `darkroom undo` reverses it. If you have edited the file since, undo leaves it alone and says so.
@@ -427,6 +453,7 @@ Install ExifTool with your package manager. On Debian and Ubuntu it is `libimage
 | `darkroom tags`, `darkroom people`, `darkroom albums` | See and manage your words |
 | `darkroom people set` | Say how someone is related to you |
 | `darkroom people alias` | Add other names for someone, such as an online handle |
+| `darkroom people tag` | Add tags to a person, such as `hiker` |
 | `darkroom undo` | Reverse the latest change |
 | `darkroom reindex` | Rebuild the search index |
 | `darkroom view`, `darkroom parse` | Open any image, or explain any filename |

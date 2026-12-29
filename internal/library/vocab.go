@@ -50,12 +50,12 @@ func LoadVocabulary(root string) (Vocabulary, error) {
 			m[w] = 0
 		}
 	}
-	_, aliases, _, err := LoadPeople(root)
+	known, err := LoadPeople(root)
 	if err != nil {
 		return v, err
 	}
-	v.Aliases = aliases
-	for person := range aliases {
+	v.Aliases = known.Aliases
+	for person := range known.Aliases {
 		v.People[person] = 0
 	}
 	photos, _, err := Photos(root)

@@ -41,7 +41,7 @@ func saveResults(root string, paths []string) error {
 func searchCommand(getenv func(string) string) *cli.Command {
 	var q index.Query
 	var from, to, kind, near string
-	var relations []string
+	var relations, personTags []string
 	cmd := &cli.Command{
 		Use:   "search [words]...",
 		Short: "Find photos by description, date, tag, person, album or place",
@@ -82,14 +82,23 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			default:
 				return errors.New("--type must be photo or video")
 			}
-			_, aliases, _, err := library.LoadPeople(lib)
+			known, err := library.LoadPeople(lib)
 			if err != nil {
 				return err
 			}
-			q.Names = aliases.Names
-			if q.Related, err = related(cmd.OutOrStdout(), lib, relations); err != nil {
+			q.Names = known.Aliases.Names
+			if len(relations)+len(personTags) > 0 {
+				printProblems(cmd.OutOrStdout(), known.Problems)
+			}
+			byRelation, err := peopleWith(known.Relations, relationship, relations)
+			if err != nil {
 				return err
 			}
+			byTag, err := peopleWith(known.Tags, personTag, personTags)
+			if err != nil {
+				return err
+			}
+			q.Related = append(byRelation, byTag...)
 			if near != "" {
 				p, err := findPlace(near)
 				if err != nil {
@@ -107,7 +116,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			}
 			var notes []string
 			if total == 0 {
-				if notes, err = explainNoMatches(lib, q.People, relations); err != nil {
+				if notes, err = explainNoMatches(lib, q.People, relations, personTags); err != nil {
 					return err
 				}
 			}
@@ -138,6 +147,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 	f.StringArrayVar(&q.Tags, "tag", "has this tag (repeat for more)")
 	f.StringArrayVar(&q.People, "person", "shows this person, by name or alias (repeat for more)")
 	f.StringArrayVar(&relations, "relation", "shows someone with this relationship to you, such as family")
+	f.StringArrayVar(&personTags, "person-tag", "shows someone who has this tag themselves; see darkroom people tag --help")
 	f.StringVar(&q.Album, "album", "", "in an album whose name contains this")
 	f.StringVar(&from, "from", "", "taken on or after, such as 2025 or 2025-01")
 	f.StringVar(&to, "to", "", "taken on or before; 2025 includes all of 2025")
@@ -148,19 +158,19 @@ func searchCommand(getenv func(string) string) *cli.Command {
 	return cmd
 }
 
-// related finds the people with each relationship.
-func related(out io.Writer, lib string, relations []string) ([][]string, error) {
-	if len(relations) == 0 {
-		return nil, nil
-	}
-	r, _, problems, err := library.LoadPeople(lib)
-	if err != nil {
-		return nil, err
-	}
-	printProblems(out, problems)
+// fact is a kind of thing said about people, for messages.
+type fact struct{ one, none string }
+
+var (
+	relationship = fact{"relationship", "no relationships are set yet; see darkroom people set --help"}
+	personTag    = fact{"tag", "no people have tags yet; see darkroom people tag --help. For tags on photos, use --tag"}
+)
+
+// peopleWith finds the people with each of the relationships or tags wanted.
+func peopleWith(r library.Relations, kind fact, want []string) ([][]string, error) {
 	var who [][]string
-	for _, raw := range relations {
-		w, err := filename.CleanWord("relationship", raw)
+	for _, raw := range want {
+		w, err := filename.CleanWord(kind.one, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -168,12 +178,12 @@ func related(out io.Writer, lib string, relations []string) ([][]string, error) 
 		if len(people) == 0 {
 			all := r.All()
 			if len(all) == 0 {
-				return nil, errors.New("no relationships are set yet; see darkroom people set --help")
+				return nil, errors.New(kind.none)
 			}
 			if c := closest(w, all); len(c) > 0 {
-				return nil, fmt.Errorf("nobody has the relationship %s. Did you mean: %s?", w, strings.Join(c, ", "))
+				return nil, fmt.Errorf("nobody has the %s %s. Did you mean: %s?", kind.one, w, strings.Join(c, ", "))
 			}
-			return nil, fmt.Errorf("nobody has the relationship %s (you have: %s)", w, strings.Join(all, ", "))
+			return nil, fmt.Errorf("nobody has the %s %s (you have: %s)", kind.one, w, strings.Join(all, ", "))
 		}
 		who = append(who, people)
 	}

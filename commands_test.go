@@ -621,3 +621,77 @@ func TestEditDateAndAlbum(t *testing.T) {
 		}
 	}
 }
+
+func TestTagsOnPeople(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- sea @june.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- food @tom.jpg", 2)
+	l.photo("lib/2020/2020 party -- hiker @mary @tom.jpg", 3)
+	if _, err := l.run("search", "--person-tag", "hiker"); err == nil || !strings.Contains(err.Error(), "people tag --help") {
+		t.Errorf("no tags yet: %v", err)
+	}
+	l.write("lib/people.txt", "# note -- keep\njune (jb): friend\nTom--boy -- X\ntom -- Hiker , board games\nzed: uncle --\n")
+	if out := l.must("people", "tag", "JB", "hiker", "Board Games,dublin"); out != "june: tagged hiker, board-games, dublin\n" {
+		t.Errorf("tag: %q", out)
+	}
+	if got := l.people(); got != "# note -- keep\njune (jb): friend -- hiker, board-games, dublin\nTom--boy -- X\ntom -- Hiker , board games\nzed: uncle --\n" {
+		t.Errorf("file: %q", got)
+	}
+	out := l.must("people", "list")
+	for _, want := range []string{"1  june     friend  (also jb)  -- hiker, board-games, dublin\n", "0  tom-boy  -- x\n", "2  tom  -- hiker, board-games\n", "0  zed      uncle\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list lacks %q:\n%s", want, out)
+		}
+	}
+	for _, tc := range []struct{ args, want string }{
+		{"--person-tag dublin", "beach"},
+		{"--person-tag Hiker", "beach lunch party"},
+		{"--tag hiker", "party"}, // photos' own tags are separate
+		{"--person-tag hiker --tag food", "lunch"},
+		{"--person-tag hiker --relation friend", "beach"},
+		{"--person-tag dublin --person tom", ""},
+	} {
+		out := l.must(append([]string{"search"}, strings.Fields(tc.args)...)...)
+		var got []string
+		for _, w := range []string{"beach", "lunch", "party"} {
+			if strings.Contains(out, w) {
+				got = append(got, w)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s found %v, want %s", tc.args, got, tc.want)
+		}
+	}
+	if out := l.must("search", "--person-tag", "x"); !strings.Contains(out, "Nobody with the tag x is on any photo yet (tom-boy).") {
+		t.Error(out)
+	}
+	if _, err := l.run("search", "--person-tag", "hikr"); err == nil || !strings.Contains(err.Error(), "nobody has the tag hikr. Did you mean: hiker?") {
+		t.Errorf("typing mistake: %v", err)
+	}
+
+	// Everything else said about a person is kept, whichever part changes.
+	l.must("people", "set", "june", "cousin")
+	l.must("people", "alias", "june", "bug")
+	l.must("people", "add", "june: twin")
+	l.must("people", "tag", "june", "dublin", "--remove")
+	if got := l.people(); !strings.Contains(got, "\njune (jb, bug): cousin, twin -- hiker, board-games\n") {
+		t.Errorf("after other changes: %q", got)
+	}
+	start := l.people()
+	l.must("people", "merge", "june", "tom", "-y")
+	if got := l.people(); !strings.Contains(got, "\ntom (jb, bug): cousin, twin -- hiker, board-games\n") || strings.Contains(got, "june") {
+		t.Errorf("merge: %q", got)
+	}
+	l.must("undo", "-y")
+	if l.people() != start {
+		t.Errorf("after undo: %q", l.people())
+	}
+	for _, args := range [][]string{{"tag", "june"}, {"tag", "june", " "}, {"tag", "june", "nope", "--remove"}} {
+		if _, err := l.run(append([]string{"people"}, args...)...); err == nil || l.people() != start {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	if out := l.must("people", "tag", "tom", "hiker", "board games", "--remove"); out != "tom: no tags\n" {
+		t.Errorf("remove: %q", out)
+	}
+}

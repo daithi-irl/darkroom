@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -14,10 +15,10 @@ import (
 	"darkroom/internal/filename"
 )
 
-// PeopleFile says what else people are called, and how they are related to the
-// user, one per line:
+// PeopleFile says what else people are called, how they are related to the user
+// and what tags they have, one per line:
 //
-//	june (junebug, jb-92): sister, family
+//	june (junebug, jb-92): sister, family -- hiker, dublin
 //
 // Photos cannot tell us this, so the file sits in plain sight at the top of
 // the library, where it is copied along with the photos and edited by hand.
@@ -86,15 +87,28 @@ func (a Aliases) Names(name string) []string {
 	return out
 }
 
-// LoadPeople reads the people file, which need not exist. Everyone in it is in
-// both maps. problems lists the lines that make no sense.
-func LoadPeople(root string) (r Relations, a Aliases, problems []string, err error) {
+// PeopleFacts is what the people file says. Everyone in it is in all the maps.
+type PeopleFacts struct {
+	Relations Relations
+	Aliases   Aliases
+	Tags      Relations // on the people themselves, not on photos
+	Problems  []string  // the lines that make no sense
+}
+
+// facts is what the file says about one person.
+type facts struct{ aliases, rels, tags []string }
+
+func (p PeopleFacts) of(person string) facts {
+	return facts{p.Aliases[person], p.Relations[person], p.Tags[person]}
+}
+
+// LoadPeople reads the people file, which need not exist.
+func LoadPeople(root string) (PeopleFacts, error) {
 	text, err := readPeople(root)
 	if err != nil {
-		return nil, nil, nil, err
+		return PeopleFacts{}, err
 	}
-	r, a, problems = parsePeople(text)
-	return r, a, problems, nil
+	return parsePeople(text), nil
 }
 
 func readPeople(root string) (string, error) {
@@ -115,43 +129,55 @@ func readPeople(root string) (string, error) {
 	return string(data), nil
 }
 
-func parsePeople(text string) (Relations, Aliases, []string) {
-	r, a := Relations{}, Aliases{}
-	var problems []string
+func parsePeople(text string) PeopleFacts {
+	out := PeopleFacts{Relations: Relations{}, Aliases: Aliases{}, Tags: Relations{}}
 	n := 0
 	for line := range strings.Lines(text) {
 		n++
-		person, aliases, rels, err := parsePerson(line)
+		person, f, err := parsePerson(line)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s line %d: %v", PeopleFile, n, err))
+			out.Problems = append(out.Problems, fmt.Sprintf("%s line %d: %v", PeopleFile, n, err))
 		} else if person != "" {
-			r[person] = union(r[person], rels)
-			a[person] = union(a[person], aliases)
+			out.Relations[person] = union(out.Relations[person], f.rels)
+			out.Aliases[person] = union(out.Aliases[person], f.aliases)
+			out.Tags[person] = union(out.Tags[person], f.tags)
 		}
 	}
-	return r, a, problems
+	return out
 }
 
 // parsePerson reads one line. person is "" for a blank line or a # comment.
-func parsePerson(line string) (person string, aliases, rels []string, err error) {
+func parsePerson(line string) (person string, f facts, err error) {
 	line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
 	if line == "" || strings.HasPrefix(line, "#") {
-		return "", nil, nil, nil
+		return "", f, nil
+	}
+	// As in filenames, tags follow a double hyphen, which no cleaned word has.
+	if m := personTagsRE.FindStringSubmatchIndex(line); m != nil {
+		if f.tags, err = CleanPersonTags(strings.Split(line[m[1]:], ",")); err != nil {
+			return "", f, err
+		}
+		line = line[:m[0]]
 	}
 	name, rest, _ := strings.Cut(line, ":")
 	// The space matters: june-(work) is a possible name.
 	if before, in, ok := strings.Cut(strings.TrimSpace(name), " ("); ok && strings.HasSuffix(in, ")") {
 		name = before
-		if aliases, err = CleanAliases(strings.Split(strings.TrimSuffix(in, ")"), ",")); err != nil {
-			return "", nil, nil, err
+		if f.aliases, err = CleanAliases(strings.Split(strings.TrimSuffix(in, ")"), ",")); err != nil {
+			return "", f, err
 		}
 	}
 	if person, err = filename.CleanWord("person", name); err != nil {
-		return "", nil, nil, err
+		return "", f, err
 	}
-	rels, err = CleanRelations(rest)
-	return person, aliases, rels, err
+	f.rels, err = CleanRelations(rest)
+	return person, f, err
 }
+
+var personTagsRE = regexp.MustCompile(`\s--(\s|$)`)
+
+// CleanPersonTags puts a person's tags in the form that photos' tags take.
+func CleanPersonTags(raw []string) ([]string, error) { return cleanEach("tag", raw) }
 
 // CleanAliases puts aliases in the form that names take.
 func CleanAliases(raw []string) ([]string, error) {
@@ -172,12 +198,16 @@ func CleanAliases(raw []string) ([]string, error) {
 
 // CleanRelations reads relationships separated by commas.
 func CleanRelations(s string) ([]string, error) {
+	return cleanEach("relationship", strings.Split(s, ","))
+}
+
+func cleanEach(kind string, raw []string) ([]string, error) {
 	var out []string
-	for _, w := range strings.Split(s, ",") {
+	for _, w := range raw {
 		if strings.TrimSpace(w) == "" {
 			continue
 		}
-		w, err := filename.CleanWord("relationship", w)
+		w, err := filename.CleanWord(kind, w)
 		if err != nil {
 			return nil, err
 		}
@@ -225,17 +255,25 @@ type PeopleEdit func(text string) string
 
 // SetRelations replaces what is said about a person.
 func SetRelations(person string, rels []string) PeopleEdit {
-	return func(text string) string {
-		_, a, _ := parsePeople(text)
-		return rewrite(text, person, "", a[person], rels)
-	}
+	return editPerson(person, func(f *facts) { f.rels = rels })
 }
 
 // SetAliases replaces a person's aliases.
 func SetAliases(person string, aliases []string) PeopleEdit {
+	return editPerson(person, func(f *facts) { f.aliases = aliases })
+}
+
+// SetPersonTags replaces a person's tags.
+func SetPersonTags(person string, tags []string) PeopleEdit {
+	return editPerson(person, func(f *facts) { f.tags = tags })
+}
+
+// editPerson changes part of what is said about a person.
+func editPerson(person string, change func(*facts)) PeopleEdit {
 	return func(text string) string {
-		r, _, _ := parsePeople(text)
-		return rewrite(text, person, "", aliases, r[person])
+		f := parsePeople(text).of(person)
+		change(&f)
+		return rewrite(text, person, "", f)
 	}
 }
 
@@ -246,51 +284,58 @@ func AddRelations(add Relations) PeopleEdit {
 		return nil
 	}
 	return func(text string) string {
-		have, a, _ := parsePeople(text)
+		have := parsePeople(text)
 		for _, person := range slices.Sorted(maps.Keys(add)) {
 			// Leave the line as it was typed if it says all this already.
-			if all := union(slices.Clone(have[person]), add[person]); len(all) > len(have[person]) {
-				text = rewrite(text, person, "", a[person], all)
+			if all := union(slices.Clone(have.Relations[person]), add[person]); len(all) > len(have.Relations[person]) {
+				text = SetRelations(person, all)(text)
 			}
 		}
 		return text
 	}
 }
 
-// MovePerson gives a person's relationships and aliases to another, as well as
-// any that one has already. With to "" they are dropped.
+// MovePerson gives a person's relationships, aliases and tags to another, as
+// well as any that one has already. With to "" they are dropped.
 func MovePerson(from, to string) PeopleEdit {
 	return func(text string) string {
-		r, a, _ := parsePeople(text)
-		if _, ok := r[from]; !ok {
+		all := parsePeople(text)
+		if _, ok := all.Relations[from]; !ok {
 			return text
 		}
 		if to == "" {
-			return rewrite(text, from, "", nil, nil)
+			return rewrite(text, from, "", facts{})
 		}
-		aliases := slices.DeleteFunc(union(a[to], a[from]), func(s string) bool { return s == to })
-		return rewrite(text, to, from, aliases, union(r[to], r[from]))
+		a, b := all.of(to), all.of(from)
+		return rewrite(text, to, from, facts{
+			aliases: slices.DeleteFunc(union(a.aliases, b.aliases), func(s string) bool { return s == to }),
+			rels:    union(a.rels, b.rels),
+			tags:    union(a.tags, b.tags),
+		})
 	}
 }
 
 // rewrite gives a person one line in place of any they had, and drops the
 // lines of the person called gone. With nothing to say the line goes too.
 // Every other line, such as a comment, is kept as it is.
-func rewrite(text, person, gone string, aliases, rels []string) string {
+func rewrite(text, person, gone string, f facts) string {
 	entry := ""
-	if len(aliases)+len(rels) > 0 {
+	if len(f.aliases)+len(f.rels)+len(f.tags) > 0 {
 		entry = person
-		if len(aliases) > 0 {
-			entry += " (" + strings.Join(aliases, ", ") + ")"
+		if len(f.aliases) > 0 {
+			entry += " (" + strings.Join(f.aliases, ", ") + ")"
 		}
-		if len(rels) > 0 {
-			entry += ": " + strings.Join(rels, ", ")
+		if len(f.rels) > 0 {
+			entry += ": " + strings.Join(f.rels, ", ")
+		}
+		if len(f.tags) > 0 {
+			entry += " -- " + strings.Join(f.tags, ", ")
 		}
 		entry += "\n"
 	}
 	var b strings.Builder
 	for line := range strings.Lines(text) {
-		if p, _, _, err := parsePerson(line); err == nil && p != "" && (p == person || p == gone) {
+		if p, _, err := parsePerson(line); err == nil && p != "" && (p == person || p == gone) {
 			b.WriteString(entry)
 			entry = ""
 			continue

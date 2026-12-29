@@ -152,11 +152,11 @@ func importCommand(getenv func(string) string) *cli.Command {
 			if d.Shift, err = library.ParseShift(shift); err != nil {
 				return err
 			}
-			_, aliases, _, err := library.LoadPeople(c.Dir(config.LibraryVar))
+			known, err := library.LoadPeople(c.Dir(config.LibraryVar))
 			if err != nil {
 				return err
 			}
-			people, relations, err := library.SplitPeople(d.People, aliases)
+			people, relations, err := library.SplitPeople(d.People, known.Aliases)
 			if err != nil {
 				return err
 			}
