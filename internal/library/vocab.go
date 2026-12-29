@@ -31,6 +31,7 @@ func (k Kind) Words(n *filename.Name) *[]string {
 // by hand or in the people file but not used yet have a count of 0.
 type Vocabulary struct {
 	Tags, People, Albums map[string]int
+	Aliases              Aliases
 }
 
 func wordFile(root string, k Kind) string {
@@ -39,7 +40,7 @@ func wordFile(root string, k Kind) string {
 
 // LoadVocabulary reads the filenames plus the two hand-kept text files.
 func LoadVocabulary(root string) (Vocabulary, error) {
-	v := Vocabulary{map[string]int{}, map[string]int{}, map[string]int{}}
+	v := Vocabulary{Tags: map[string]int{}, People: map[string]int{}, Albums: map[string]int{}}
 	for k, m := range map[Kind]map[string]int{Tags: v.Tags, People: v.People} {
 		words, err := readWords(root, k)
 		if err != nil {
@@ -49,11 +50,12 @@ func LoadVocabulary(root string) (Vocabulary, error) {
 			m[w] = 0
 		}
 	}
-	relations, _, err := LoadRelations(root)
+	_, aliases, _, err := LoadPeople(root)
 	if err != nil {
 		return v, err
 	}
-	for person := range relations {
+	v.Aliases = aliases
+	for person := range aliases {
 		v.People[person] = 0
 	}
 	photos, _, err := Photos(root)

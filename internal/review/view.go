@@ -115,7 +115,7 @@ func (m *model) draw(rows int) string {
 		if i == fTags {
 			fresh = words(m.o.Vocabulary.Tags).unknown("tag", list(j.f[i]))
 		} else if i == fPeople {
-			fresh = words(m.o.Vocabulary.People).unknown("person", peopleIn(j.f[i]))
+			fresh = words(m.o.Vocabulary.People).unknown("person", owners(m.o.Vocabulary.Aliases, peopleIn(j.f[i])))
 		}
 		if len(fresh) > 0 && !(m.edit && m.focus == i) {
 			v += newS.Render("   new: " + strings.Join(fresh, ", "))

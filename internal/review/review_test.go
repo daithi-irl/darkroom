@@ -346,3 +346,23 @@ func TestRelationshipWhileReviewing(t *testing.T) {
 		t.Errorf("saved again: %q", people())
 	}
 }
+
+func TestAliasWhileReviewing(t *testing.T) {
+	r := start(t)
+	r.m.o.Vocabulary.People["june"] = 1
+	r.m.o.Vocabulary.Aliases = library.Aliases{"june": {"junebug", "jb-92"}}
+	r.keys("e", "beach", "enter", "enter", "JB_92", "esc")
+	r.shows("beach -- @june.jpg")
+	if strings.Contains(r.m.View(), "new:") {
+		t.Errorf("an alias is not a new person:\n%s", r.m.View())
+	}
+	r.keys("enter")
+	r.want("lib", "lib/2025/2025-12/2025-12-12_100000 beach -- @june.jpg", "lib/2025/2025-12/2025-12-12_110000 beach -- @june.jpg")
+
+	r.keys("e", "enter", "enter", "jb_")
+	r.shows("tab: june")
+	r.keys("tab")
+	if got := r.m.job().f[fPeople]; got != "june, " {
+		t.Errorf("completed to %q", got)
+	}
+}

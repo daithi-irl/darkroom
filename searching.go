@@ -82,6 +82,11 @@ func searchCommand(getenv func(string) string) *cli.Command {
 			default:
 				return errors.New("--type must be photo or video")
 			}
+			_, aliases, _, err := library.LoadPeople(lib)
+			if err != nil {
+				return err
+			}
+			q.Names = aliases.Names
 			if q.Related, err = related(cmd.OutOrStdout(), lib, relations); err != nil {
 				return err
 			}
@@ -131,7 +136,7 @@ func searchCommand(getenv func(string) string) *cli.Command {
 	}
 	f := cmd.Flags()
 	f.StringArrayVar(&q.Tags, "tag", "has this tag (repeat for more)")
-	f.StringArrayVar(&q.People, "person", "shows this person (repeat for more)")
+	f.StringArrayVar(&q.People, "person", "shows this person, by name or alias (repeat for more)")
 	f.StringArrayVar(&relations, "relation", "shows someone with this relationship to you, such as family")
 	f.StringVar(&q.Album, "album", "", "in an album whose name contains this")
 	f.StringVar(&from, "from", "", "taken on or after, such as 2025 or 2025-01")
@@ -148,7 +153,7 @@ func related(out io.Writer, lib string, relations []string) ([][]string, error) 
 	if len(relations) == 0 {
 		return nil, nil
 	}
-	r, problems, err := library.LoadRelations(lib)
+	r, _, problems, err := library.LoadPeople(lib)
 	if err != nil {
 		return nil, err
 	}

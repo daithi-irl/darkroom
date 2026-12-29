@@ -256,7 +256,7 @@ func TestRelationshipsFollowPeople(t *testing.T) {
 	if !strings.Contains(l.people(), "\nrob: uncle\n") {
 		t.Errorf("rename without photos: %q", l.people())
 	}
-	if out := l.must("undo", "--list"); strings.Count(out, "changed relationships") != 2 {
+	if out := l.must("undo", "--list"); strings.Count(out, "changed people.txt") != 2 {
 		t.Error(out)
 	}
 	l.must("undo", "-y")
@@ -386,5 +386,149 @@ func TestDistance(t *testing.T) {
 		if got := distance(tc.a, tc.b); got != tc.want || distance(tc.b, tc.a) != got {
 			t.Errorf("distance(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
 		}
+	}
+}
+
+func TestAliases(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- @june.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- @tom.jpg", 2)
+	l.photo("lib/2020/2020 party -- @jo.jpg", 3)
+	l.write("lib/people.txt", "# note\njune: friend\ntom\n")
+
+	if out := l.must("people", "alias", "June", "JuneBug", "jb_92"); out != "june: also junebug, jb-92\n" {
+		t.Errorf("alias: %q", out)
+	}
+	if got := l.people(); got != "# note\njune (junebug, jb-92): friend\ntom\n" {
+		t.Errorf("file: %q", got)
+	}
+	if out := l.must("people", "list"); !strings.Contains(out, "1  june  friend  (also junebug, jb-92)\n") {
+		t.Error(out)
+	}
+	for _, tc := range []struct{ args, want string }{
+		{"--person june", "beach"},
+		{"--person JuneBug", "beach"},
+		{"--person @jb_92", "beach"},
+		{"--person tom", "lunch"},
+		{"--relation friend", "beach"},
+		{"junebug", "beach"}, // plain words too
+		{"jb_92", "beach"},
+		{"beach junebug", "beach"},
+		{"lunch junebug", ""},
+	} {
+		out := l.must(append([]string{"search"}, strings.Fields(tc.args)...)...)
+		var got []string
+		for _, w := range []string{"beach", "lunch", "party"} {
+			if strings.Contains(out, w) {
+				got = append(got, w)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s found %v, want %s", tc.args, got, tc.want)
+		}
+	}
+	if _, err := l.run("search", "--person", "junebgu"); err == nil || !strings.Contains(err.Error(), "Did you mean: junebug?") {
+		t.Errorf("typing mistake: %v", err)
+	}
+
+	// Other changes to a person keep their aliases, and the reverse.
+	l.must("people", "set", "junebug", "cousin")
+	if got := l.people(); !strings.Contains(got, "\njune (junebug, jb-92): cousin\n") {
+		t.Errorf("set: %q", got)
+	}
+	l.must("people", "add", "jb_92: family")
+	l.must("people", "set", "june", "--clear")
+	if got := l.people(); !strings.Contains(got, "\njune (junebug, jb-92)\n") {
+		t.Errorf("clear: %q", got)
+	}
+
+	// Each alias has one meaning.
+	for args, want := range map[string]string{
+		"alias tom junebug":          "already an alias of june",
+		"alias june jo":              "people merge jo june",
+		"alias june june":            "already their name",
+		"alias tom junebug --remove": "no alias",
+		"rename junebug x":           "alias of june",
+		"rename tom junebug":         "alias of june",
+		"merge tom junebug":          "alias of june",
+		"remove junebug":             "alias of june",
+	} {
+		before := l.people()
+		if _, err := l.run(append([]string{"people"}, strings.Fields(args)...)...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", args, err)
+		}
+		if l.people() != before {
+			t.Errorf("%s changed the file", args)
+		}
+	}
+	if _, err := l.run("tags", "alias", "x", "y"); err == nil {
+		t.Error("tags cannot have aliases")
+	}
+
+	// Aliases follow a rename or merge, and undo brings them back.
+	start, names := l.people(), l.library()
+	l.must("people", "rename", "june", "junebug", "-y")
+	if got := l.people(); !strings.Contains(got, "\njunebug (jb-92)\n") {
+		t.Errorf("rename to an alias: %q", got)
+	}
+	l.must("undo", "-y")
+	l.must("people", "merge", "june", "tom", "-y")
+	if got := l.people(); got != "# note\ntom (junebug, jb-92)\n" {
+		t.Errorf("merge: %q", got)
+	}
+	l.must("undo", "-y")
+	if l.people() != start || l.library() != names {
+		t.Errorf("after undo: %q, %s", l.people(), l.library())
+	}
+
+	// Photos get the person's own name, whichever is typed.
+	l.photo("inbox/a.jpg", 9)
+	l.must("import", l.dir+"/inbox", "--date", "2021", "--desc", "sea", "--person", "junebug", "--person", "june")
+	l.must("edit", l.dir+"/lib/2020/2020 lunch -- @tom.jpg", "--person", "jb_92", "-y")
+	if got := l.library(); !strings.Contains(got, "2021 sea -- @june.jpg") || !strings.Contains(got, "2020 lunch -- @june @tom.jpg") {
+		t.Error(got)
+	}
+	l.must("edit", l.dir+"/lib/2020/2020 lunch -- @june @tom.jpg", "--unperson", "junebug", "-y")
+	if got := l.library(); !strings.Contains(got, "2020 lunch -- @tom.jpg") {
+		t.Error(got)
+	}
+
+	if out := l.must("people", "alias", "june", "junebug", "JB_92", "--remove"); out != "june: no aliases\n" {
+		t.Errorf("remove: %q", out)
+	}
+	if _, err := l.run("search", "--person", "junebug"); err == nil {
+		t.Error("a removed alias still works")
+	}
+}
+
+// People edit the file by hand, so it may say odd things.
+func TestAliasesTypedIntoTheFile(t *testing.T) {
+	l := newLab(t)
+	l.photo("lib/2020/2020 beach -- @alex.jpg", 1)
+	l.photo("lib/2020/2020 lunch -- @sam.jpg", 2)
+	l.photo("lib/2020/2020 party -- @xx-sam-xx.jpg", 3) // renamed by hand
+	l.photo("lib/2020/2020 view -- @mary-(work).jpg", 4)
+	l.write("lib/people.txt", "Alex (Foo Bar, , @same): friend\nsam (xx_sam_xx, same)\nmary-(work): boss\n")
+	for _, tc := range []struct{ person, want string }{
+		{"foo_bar", "beach"},
+		{"same", "beach lunch party"}, // both have it
+		{"sam", "lunch party"},
+		{"xx_sam_xx", "lunch party"},
+		{"mary-(work)", "view"},
+	} {
+		out := l.must("search", "--person", tc.person)
+		var got []string
+		for _, w := range []string{"beach", "lunch", "party", "view"} {
+			if strings.Contains(out, w) {
+				got = append(got, w)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s found %v, want %s", tc.person, got, tc.want)
+		}
+	}
+	l.must("people", "set", "mary-(work)", "friend")
+	if got := l.people(); !strings.HasSuffix(got, "\nmary-(work): friend\n") {
+		t.Errorf("brackets in a name: %q", got)
 	}
 }

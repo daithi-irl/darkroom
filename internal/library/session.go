@@ -102,7 +102,7 @@ func (s *session) log(op, from, to, sum string) error {
 // String describes the change for the user.
 func (r Record) String() string {
 	if r.Op == opPeople {
-		return "relationships in " + PeopleFile
+		return "what " + PeopleFile + " says"
 	}
 	return r.From + "\n    -> " + r.To
 }
@@ -126,7 +126,7 @@ func (b Batch) Summary() string {
 	case n[opRenamed] > 0:
 		return fmt.Sprintf("renamed %d", n[opRenamed])
 	case n[opPeople] > 0:
-		return "changed relationships"
+		return "changed " + PeopleFile
 	}
 	return fmt.Sprintf("set aside %d", n[opSetAside])
 }

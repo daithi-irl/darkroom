@@ -221,12 +221,27 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			}
 		}
 	}
-	// move takes a person's relationships along.
+	// move takes a person's relationships and aliases along.
 	move := func(from, to string) library.PeopleEdit {
 		if k != library.People {
 			return nil
 		}
 		return library.MovePerson(from, to)
+	}
+	// notAlias explains a name that is only an alias, which these commands do
+	// not look up: they act on what the photos say.
+	notAlias := func(lib, w string) error {
+		if k != library.People {
+			return nil
+		}
+		_, aliases, _, err := library.LoadPeople(lib)
+		if err != nil {
+			return err
+		}
+		if own := aliases.Person(w); own != w {
+			return fmt.Errorf("%s is an alias of %s; use that name, or first: darkroom people alias %s %s --remove", w, own, own, w)
+		}
+		return nil
 	}
 	listAll := &cli.Command{
 		Use: "list", Short: "Show every " + one + " and how many photos use it", Args: cli.NoArgs,
@@ -248,8 +263,15 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 		RunE: func(cmd *cli.Command, args []string) error {
 			var related library.Relations
 			if k == library.People {
-				var err error
-				if args, related, err = library.SplitPeople(args); err != nil {
+				lib, _, _, err := setup(nil)
+				if err != nil {
+					return err
+				}
+				_, aliases, _, err := library.LoadPeople(lib)
+				if err != nil {
+					return err
+				}
+				if args, related, err = library.SplitPeople(args, aliases); err != nil {
 					return err
 				}
 				all, err := library.CleanRelations(strings.Join(relations, ","))
@@ -284,7 +306,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if err := library.EditPeople(lib, library.AddRelations(related)); err != nil {
 				return err
 			}
-			now, _, err := library.LoadRelations(lib)
+			now, _, _, err := library.LoadPeople(lib)
 			if err != nil {
 				return err
 			}
@@ -308,11 +330,18 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if err != nil {
 				return err
 			}
+			if err := notAlias(lib, w[0]); err != nil {
+				return err
+			}
 			if _, ok := have[w[0]]; !ok {
 				return fmt.Errorf("no %s called %s", one, w[0])
 			}
 			if w[0] == w[1] {
 				return errors.New("those are the same")
+			}
+			// Someone may take one of their own aliases as their name.
+			if err := notAlias(lib, w[1]); err != nil && (merge || !isAlias(lib, w[0], w[1])) {
+				return err
 			}
 			_, exists := have[w[1]]
 			if exists && !merge {
@@ -337,6 +366,9 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 			if err != nil {
 				return err
 			}
+			if err := notAlias(lib, w[0]); err != nil {
+				return err
+			}
 			if _, ok := have[w[0]]; !ok {
 				return fmt.Errorf("no %s called %s", one, w[0])
 			}
@@ -352,7 +384,7 @@ func wordsCommand(getenv func(string) string, k library.Kind, name, one string) 
 	}
 	root.AddCommand(listAll, add, rename, merge, remove)
 	if k == library.People {
-		root.AddCommand(relationCommand(setup))
+		root.AddCommand(relationCommand(setup), aliasCommand(setup))
 	}
 	return root
 }
@@ -372,6 +404,11 @@ func relationCommand(setup func([]string) (string, map[string]int, []string, err
 			if err != nil {
 				return err
 			}
+			_, aliases, _, err := library.LoadPeople(lib)
+			if err != nil {
+				return err
+			}
+			w[0] = aliases.Person(w[0])
 			rels, err := library.CleanRelations(strings.Join(args[1:], ","))
 			if err != nil {
 				return err
@@ -398,9 +435,85 @@ func relationCommand(setup func([]string) (string, map[string]int, []string, err
 	return cmd
 }
 
-// printPeople is printCounts with each person's relationships.
+// isAlias says whether a name is one of a person's own aliases.
+func isAlias(lib, person, name string) bool {
+	_, aliases, _, err := library.LoadPeople(lib)
+	return err == nil && slices.Contains(aliases[person], name)
+}
+
+// aliasCommand builds "darkroom people alias".
+func aliasCommand(setup func([]string) (string, map[string]int, []string, error)) *cli.Command {
+	var remove bool
+	cmd := &cli.Command{
+		Use:   "alias <person> <alias>...",
+		Short: "Add other names for someone, such as an online handle",
+		Long: "Add other names for someone, such as an online handle. Searches find them by any\nof their names. Aliases are kept in " +
+			library.PeopleFile + " in your library, and photos are not renamed.",
+		Example: "  darkroom people alias june junebug jb_92\n  darkroom search --person jb_92",
+		Args:    cli.MinimumNArgs(2),
+		RunE: func(cmd *cli.Command, args []string) error {
+			lib, have, w, err := setup(args[:1])
+			if err != nil {
+				return err
+			}
+			names, err := library.CleanAliases(args[1:])
+			if err != nil {
+				return err
+			}
+			if len(names) == 0 {
+				return errors.New("the alias is empty")
+			}
+			_, aliases, _, err := library.LoadPeople(lib)
+			if err != nil {
+				return err
+			}
+			person := aliases.Person(w[0])
+			now := slices.Clone(aliases[person])
+			for _, a := range names {
+				i := slices.Index(now, a)
+				if remove {
+					if i < 0 {
+						return fmt.Errorf("%s has no alias %s", person, a)
+					}
+					now = slices.Delete(now, i, i+1)
+					continue
+				}
+				if i >= 0 {
+					continue
+				}
+				if a == person {
+					return fmt.Errorf("%s is already their name", a)
+				}
+				if who := aliases.Owners(a); len(who) > 0 {
+					return fmt.Errorf("%s is already an alias of %s", a, strings.Join(who, ", "))
+				}
+				if _, ok := have[a]; ok {
+					return fmt.Errorf("%s is already a person; if they are the same, first: darkroom people merge %s %s", a, a, person)
+				}
+				now = append(now, a)
+			}
+			if err := library.EditPeople(lib, library.SetAliases(person, now)); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if len(now) == 0 {
+				fmt.Fprintf(out, "%s: no aliases\n", person)
+				return nil
+			}
+			fmt.Fprintf(out, "%s: also %s\n", person, strings.Join(now, ", "))
+			if have[person] == 0 {
+				fmt.Fprintf(out, "%s is not on any photo yet. Check the spelling if that is a surprise.\n", person)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&remove, "remove", false, "remove these aliases instead")
+	return cmd
+}
+
+// printPeople is printCounts with each person's relationships and aliases.
 func printPeople(out io.Writer, lib string, have map[string]int) error {
-	r, problems, err := library.LoadRelations(lib)
+	r, aliases, problems, err := library.LoadPeople(lib)
 	if err != nil {
 		return err
 	}
@@ -415,6 +528,9 @@ func printPeople(out io.Writer, lib string, have map[string]int) error {
 	}
 	for _, p := range slices.Sorted(maps.Keys(have)) {
 		line := fmt.Sprintf("%6d  %-*s  %s", have[p], width, p, strings.Join(r[p], ", "))
+		if a := aliases[p]; len(a) > 0 {
+			line = strings.TrimRight(line, " ") + "  (also " + strings.Join(a, ", ") + ")"
+		}
 		fmt.Fprintln(out, strings.TrimRight(line, " "))
 	}
 	return nil
@@ -480,7 +596,11 @@ func editCommand(getenv func(string) string) *cli.Command {
 					return fmt.Errorf("%s: %w", filepath.Base(f), err)
 				}
 			}
-			person, relations, err := library.SplitPeople(person)
+			_, aliases, _, err := library.LoadPeople(lib)
+			if err != nil {
+				return err
+			}
+			person, relations, err := library.SplitPeople(person, aliases)
 			if err != nil {
 				return err
 			}
@@ -490,6 +610,9 @@ func editCommand(getenv func(string) string) *cli.Command {
 						return err
 					}
 				}
+			}
+			for _, p := range slices.Clone(unperson) {
+				unperson = append(unperson, aliases.Names(p)...)
 			}
 			_, err = relabel(cmd, lib, false, files, yes, func(n *filename.Name) {
 				if cmd.Flags().Changed("desc") {

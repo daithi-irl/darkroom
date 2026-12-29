@@ -27,19 +27,27 @@ func explainNoMatches(lib string, people, relations []string) (notes []string, e
 		if err != nil {
 			return nil, err
 		}
-		n, known := v.People[p]
+		n, known := 0, false
+		for _, name := range v.Aliases.Names(p) {
+			if photos, ok := v.People[name]; ok {
+				n, known = n+photos, true
+			}
+		}
 		if !known {
 			hint := "; darkroom people list shows everyone"
-			if c := closest(p, slices.Collect(maps.Keys(v.People))); len(c) > 0 {
+			if c := closest(p, append(v.Aliases.All(), slices.Collect(maps.Keys(v.People))...)); len(c) > 0 {
 				hint = ". Did you mean: " + strings.Join(c, ", ") + "?"
 			}
 			return nil, fmt.Errorf("no person called %s%s", p, hint)
 		}
 		if n == 0 {
+			if own := v.Aliases.Person(p); own != p {
+				p = own + " (" + p + ")"
+			}
 			notes = append(notes, p+" is not on any photo yet.")
 		}
 	}
-	r, _, err := library.LoadRelations(lib)
+	r, _, _, err := library.LoadPeople(lib)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +57,9 @@ func explainNoMatches(lib string, people, relations []string) (notes []string, e
 			return nil, err
 		}
 		who := r.Who(w)
-		if !slices.ContainsFunc(who, func(p string) bool { return v.People[p] > 0 }) {
+		if !slices.ContainsFunc(who, func(p string) bool {
+			return slices.ContainsFunc(v.Aliases.Names(p), func(name string) bool { return v.People[name] > 0 })
+		}) {
 			notes = append(notes, fmt.Sprintf("Nobody with the relationship %s is on any photo yet (%s).", w, strings.Join(who, ", ")))
 		}
 	}

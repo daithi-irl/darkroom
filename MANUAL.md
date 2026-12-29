@@ -176,7 +176,7 @@ darkroom search --near "london, canada" --within 20
 
 | Option | Finds |
 |---|---|
-| `--tag`, `--person` | That tag or person. Repeat for more than one |
+| `--tag`, `--person` | That tag or person. Repeat for more than one. A person can be found by any [alias](#other-names-such-as-online-handles) |
 | `--relation` | Someone with that [relationship to you](#how-people-are-related-to-you). Repeat for more than one |
 | `--album` | Albums whose name contains this |
 | `--from`, `--to` | Dates, such as `2025`, `2025-01` or `2025-01-31`. Both ends are included |
@@ -265,11 +265,39 @@ To find photos showing both a friend and a cousin, use `--relation friend --rela
 
 If you search for a person or relationship the tool does not know, it says so and suggests close matches, such as `june-smith` for `june`. People on your photos can always be found, even if they are not in `people.txt`.
 
-They are kept in `people.txt` at the top of your library. You can edit it in any text editor; lines starting with `#` are notes:
+### Other names, such as online handles
+
+Give someone as many aliases as you like:
+
+```bash
+darkroom people alias june junebug jb_92
+```
+
+Searching for any of those names now finds photos of June:
+
+```bash
+darkroom search --person jb_92
+```
+
+`darkroom search junebug` works too, and so does typing an alias when you add people to photos. Photos are always filed under the person's own name, so adding an alias never renames anything.
+
+Capitals do not matter, and spaces and underscores are kept as hyphens, so `JB_92` is listed as `jb-92`. You can still type it either way.
+
+To remove an alias, add `--remove`:
+
+```bash
+darkroom people alias june jb_92 --remove
+```
+
+Two people cannot share an alias. If you have already tagged photos with someone's handle, combine the two first with `darkroom people merge junebug june`, then add the alias.
+
+### The people.txt file
+
+Relationships and aliases are kept in `people.txt` at the top of your library. You can edit it in any text editor. Aliases go in brackets after the name, and lines starting with `#` are notes:
 
 ```
 # My people
-june: sister, family
+june (junebug, jb-92): sister, family
 mary-smith: friend, best-friend
 ```
 
@@ -306,7 +334,7 @@ darkroom import ~/Pictures/inbox/pompeii --desc "pompeii graffiti" --tag italy -
 
 Copy the whole library folder, install the tool and set `PHOTO_LIBRARY` to the new location. There is nothing to export.
 
-**Take `people.txt` with you.** It is the one thing that cannot be rebuilt from your photos: they show that June is there, not that she is your sister. It is at the top of the library, so it comes along when you copy the whole folder.
+**Take `people.txt` with you.** It is the one thing that cannot be rebuilt from your photos: they show that June is there, not that she is your sister or what she calls herself online. It is at the top of the library, so it comes along when you copy the whole folder.
 
 Descriptions, dates, tags and people are in the filenames, and albums are the folder names. **Keep the year and album folders**: if you put every photo in one folder, you lose the albums.
 
@@ -380,6 +408,7 @@ Install ExifTool with your package manager. On Debian and Ubuntu it is `libimage
 | `darkroom edit` | Change details of filed photos |
 | `darkroom tags`, `darkroom people`, `darkroom albums` | See and manage your words |
 | `darkroom people set` | Say how someone is related to you |
+| `darkroom people alias` | Add other names for someone, such as an online handle |
 | `darkroom undo` | Reverse the latest change |
 | `darkroom reindex` | Rebuild the search index |
 | `darkroom view`, `darkroom parse` | Open any image, or explain any filename |

@@ -146,7 +146,7 @@ func (m *model) refresh() {
 	if j == nil {
 		return
 	}
-	d, _, err := j.f.details(true)
+	d, _, err := j.f.details(true, m.o.Vocabulary.Aliases)
 	if err == nil {
 		var plan []library.Entry
 		if plan, err = library.Plan(m.o.Library, j.units[:1], d); err == nil {
@@ -409,7 +409,22 @@ func (m *model) suggestions() []string {
 	if _, whole := m.source()[strings.TrimSpace(v)]; whole {
 		return nil
 	}
-	return m.source().complete(v, others)
+	out := m.source().complete(v, others)
+	if m.focus == fPeople { // typing an alias suggests the person
+		handles := words{}
+		for _, a := range m.o.Vocabulary.Aliases.All() {
+			handles[a] = 0
+		}
+		for _, h := range handles.complete(strings.ReplaceAll(v, "_", "-"), nil) {
+			for _, p := range m.o.Vocabulary.Aliases.Owners(h) {
+				if !slices.Contains(out, p) && !slices.Contains(others, p) {
+					out = append(out, p)
+				}
+			}
+		}
+		out = out[:min(len(out), 5)]
+	}
+	return out
 }
 
 func (m *model) accept(word string) {
@@ -483,7 +498,7 @@ func (m *model) save(again bool) tea.Cmd {
 		m.warn(errors.New("These dates are only guesses. Press a to accept them, or d to type a date."))
 		return nil
 	}
-	d, relations, err := j.f.details(j.accept)
+	d, relations, err := j.f.details(j.accept, m.o.Vocabulary.Aliases)
 	if err != nil {
 		m.warn(err)
 		return nil
@@ -570,7 +585,7 @@ func (m *model) learn(f fields) {
 		kind  string
 		typed []string
 		to    map[string]int
-	}{{"tag", list(f[fTags]), m.o.Vocabulary.Tags}, {"person", peopleIn(f[fPeople]), m.o.Vocabulary.People}} {
+	}{{"tag", list(f[fTags]), m.o.Vocabulary.Tags}, {"person", owners(m.o.Vocabulary.Aliases, peopleIn(f[fPeople])), m.o.Vocabulary.People}} {
 		for _, raw := range x.typed {
 			if w, err := filename.CleanWord(x.kind, raw); err == nil {
 				x.to[w]++

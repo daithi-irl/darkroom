@@ -45,8 +45,8 @@ func peopleIn(s string) []string {
 	return out
 }
 
-func (f fields) details(accept bool) (library.Details, library.Relations, error) {
-	people, relations, err := library.SplitPeople(list(f[fPeople]))
+func (f fields) details(accept bool, a library.Aliases) (library.Details, library.Relations, error) {
+	people, relations, err := library.SplitPeople(list(f[fPeople]), a)
 	if err != nil {
 		return library.Details{}, nil, err
 	}
@@ -69,6 +69,17 @@ func (f fields) details(accept bool) (library.Details, library.Relations, error)
 		d.Date = &date
 	}
 	return d, relations, nil
+}
+
+// owners replaces aliases with the people they stand for.
+func owners(a library.Aliases, typed []string) []string {
+	out := slices.Clone(typed)
+	for i := range out {
+		if w, err := filename.CleanWord("person", out[i]); err == nil {
+			out[i] = a.Person(w)
+		}
+	}
+	return out
 }
 
 // words is a completion source: each known word and how often it is used.

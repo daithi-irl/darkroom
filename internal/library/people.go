@@ -14,9 +14,10 @@ import (
 	"darkroom/internal/filename"
 )
 
-// PeopleFile says how people are related to the user, one per line:
+// PeopleFile says what else people are called, and how they are related to the
+// user, one per line:
 //
-//	june: sister, family
+//	june (junebug, jb-92): sister, family
 //
 // Photos cannot tell us this, so the file sits in plain sight at the top of
 // the library, where it is copied along with the photos and edited by hand.
@@ -53,15 +54,47 @@ func (r Relations) All() []string {
 	return slices.Compact(out)
 }
 
-// LoadRelations reads the people file, which need not exist. problems lists
-// the lines that make no sense.
-func LoadRelations(root string) (r Relations, problems []string, err error) {
+// Aliases maps each person in the people file to their other names, such as
+// online handles. Photos carry only the person's own name.
+type Aliases map[string][]string
+
+// Owners returns the people with an alias. There is only one, unless the file
+// was edited by hand.
+func (a Aliases) Owners(alias string) []string { return Relations(a).Who(alias) }
+
+// All returns every alias in use.
+func (a Aliases) All() []string { return Relations(a).All() }
+
+// Person returns who a name stands for, which is itself unless it is an alias
+// of just one person.
+func (a Aliases) Person(name string) string {
+	if _, ok := a[name]; ok {
+		return name
+	}
+	if who := a.Owners(name); len(who) == 1 {
+		return who[0]
+	}
+	return name
+}
+
+// Names returns everything that the person or people with a name are called.
+func (a Aliases) Names(name string) []string {
+	out := union([]string{name}, a.Owners(name))
+	for _, p := range slices.Clone(out) {
+		out = union(out, a[p])
+	}
+	return out
+}
+
+// LoadPeople reads the people file, which need not exist. Everyone in it is in
+// both maps. problems lists the lines that make no sense.
+func LoadPeople(root string) (r Relations, a Aliases, problems []string, err error) {
 	text, err := readPeople(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	r, problems = parsePeople(text)
-	return r, problems, nil
+	r, a, problems = parsePeople(text)
+	return r, a, problems, nil
 }
 
 func readPeople(root string) (string, error) {
@@ -82,34 +115,59 @@ func readPeople(root string) (string, error) {
 	return string(data), nil
 }
 
-func parsePeople(text string) (Relations, []string) {
-	r := Relations{}
+func parsePeople(text string) (Relations, Aliases, []string) {
+	r, a := Relations{}, Aliases{}
 	var problems []string
 	n := 0
 	for line := range strings.Lines(text) {
 		n++
-		person, rels, err := parsePerson(line)
+		person, aliases, rels, err := parsePerson(line)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s line %d: %v", PeopleFile, n, err))
 		} else if person != "" {
 			r[person] = union(r[person], rels)
+			a[person] = union(a[person], aliases)
 		}
 	}
-	return r, problems
+	return r, a, problems
 }
 
 // parsePerson reads one line. person is "" for a blank line or a # comment.
-func parsePerson(line string) (person string, rels []string, err error) {
+func parsePerson(line string) (person string, aliases, rels []string, err error) {
 	line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
 	if line == "" || strings.HasPrefix(line, "#") {
-		return "", nil, nil
+		return "", nil, nil, nil
 	}
 	name, rest, _ := strings.Cut(line, ":")
+	// The space matters: june-(work) is a possible name.
+	if before, in, ok := strings.Cut(strings.TrimSpace(name), " ("); ok && strings.HasSuffix(in, ")") {
+		name = before
+		if aliases, err = CleanAliases(strings.Split(strings.TrimSuffix(in, ")"), ",")); err != nil {
+			return "", nil, nil, err
+		}
+	}
 	if person, err = filename.CleanWord("person", name); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	rels, err = CleanRelations(rest)
-	return person, rels, err
+	return person, aliases, rels, err
+}
+
+// CleanAliases puts aliases in the form that names take.
+func CleanAliases(raw []string) ([]string, error) {
+	var out []string
+	for _, w := range raw {
+		if strings.TrimSpace(w) == "" {
+			continue
+		}
+		// Brackets surround the aliases in the file.
+		w, err := filename.CleanWord("alias", strings.NewReplacer("(", " ", ")", " ").Replace(w))
+		if err != nil {
+			return nil, err
+		}
+		out = union(out, []string{w})
+	}
+	return out, nil
 }
 
 // CleanRelations reads relationships separated by commas.
@@ -129,8 +187,9 @@ func CleanRelations(s string) ([]string, error) {
 }
 
 // SplitPeople separates people typed with relationships, such as
-// "june: sister family", from their relationships.
-func SplitPeople(typed []string) (people []string, r Relations, err error) {
+// "june: sister family", from their relationships. An alias becomes the person
+// it stands for.
+func SplitPeople(typed []string, a Aliases) (people []string, r Relations, err error) {
 	r = Relations{}
 	for _, s := range typed {
 		name, rest, _ := strings.Cut(s, ":")
@@ -138,7 +197,8 @@ func SplitPeople(typed []string) (people []string, r Relations, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		people = append(people, person)
+		person = a.Person(person)
+		people = union(people, []string{person})
 		rels, err := CleanRelations(strings.Join(strings.Fields(rest), ","))
 		if err != nil {
 			return nil, nil, err
@@ -165,7 +225,18 @@ type PeopleEdit func(text string) string
 
 // SetRelations replaces what is said about a person.
 func SetRelations(person string, rels []string) PeopleEdit {
-	return func(text string) string { return rewrite(text, person, "", rels) }
+	return func(text string) string {
+		_, a, _ := parsePeople(text)
+		return rewrite(text, person, "", a[person], rels)
+	}
+}
+
+// SetAliases replaces a person's aliases.
+func SetAliases(person string, aliases []string) PeopleEdit {
+	return func(text string) string {
+		r, _, _ := parsePeople(text)
+		return rewrite(text, person, "", aliases, r[person])
+	}
 }
 
 // AddRelations adds to what is said about each person. It is nil if there is
@@ -175,43 +246,51 @@ func AddRelations(add Relations) PeopleEdit {
 		return nil
 	}
 	return func(text string) string {
-		have, _ := parsePeople(text)
+		have, a, _ := parsePeople(text)
 		for _, person := range slices.Sorted(maps.Keys(add)) {
 			// Leave the line as it was typed if it says all this already.
 			if all := union(slices.Clone(have[person]), add[person]); len(all) > len(have[person]) {
-				text = rewrite(text, person, "", all)
+				text = rewrite(text, person, "", a[person], all)
 			}
 		}
 		return text
 	}
 }
 
-// MovePerson gives a person's relationships to another, as well as any that
-// one has already. With to "" they are dropped.
+// MovePerson gives a person's relationships and aliases to another, as well as
+// any that one has already. With to "" they are dropped.
 func MovePerson(from, to string) PeopleEdit {
 	return func(text string) string {
-		r, _ := parsePeople(text)
+		r, a, _ := parsePeople(text)
 		if _, ok := r[from]; !ok {
 			return text
 		}
 		if to == "" {
-			return rewrite(text, from, "", nil)
+			return rewrite(text, from, "", nil, nil)
 		}
-		return rewrite(text, to, from, union(r[to], r[from]))
+		aliases := slices.DeleteFunc(union(a[to], a[from]), func(s string) bool { return s == to })
+		return rewrite(text, to, from, aliases, union(r[to], r[from]))
 	}
 }
 
 // rewrite gives a person one line in place of any they had, and drops the
-// lines of the person called gone. With no relationships the line goes too.
+// lines of the person called gone. With nothing to say the line goes too.
 // Every other line, such as a comment, is kept as it is.
-func rewrite(text, person, gone string, rels []string) string {
+func rewrite(text, person, gone string, aliases, rels []string) string {
 	entry := ""
-	if len(rels) > 0 {
-		entry = person + ": " + strings.Join(rels, ", ") + "\n"
+	if len(aliases)+len(rels) > 0 {
+		entry = person
+		if len(aliases) > 0 {
+			entry += " (" + strings.Join(aliases, ", ") + ")"
+		}
+		if len(rels) > 0 {
+			entry += ": " + strings.Join(rels, ", ")
+		}
+		entry += "\n"
 	}
 	var b strings.Builder
 	for line := range strings.Lines(text) {
-		if p, _, err := parsePerson(line); err == nil && p != "" && (p == person || p == gone) {
+		if p, _, _, err := parsePerson(line); err == nil && p != "" && (p == person || p == gone) {
 			b.WriteString(entry)
 			entry = ""
 			continue
